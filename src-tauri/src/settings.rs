@@ -212,7 +212,7 @@ pub enum ThemeMode {
 }
 
 /// 正文渲染主题三态（观感层，DG 渲染主题体系）。默认 `github` = 现状 GitHub 观感，
-/// 存量用户零变化。取值与前端 `types/RenderTheme` 逐字一致（kebab-case 序列化，
+/// 存量用户零变化。取值与前端 `src/types/index.ts` 的 `RenderTheme` 逐字一致（kebab-case 序列化，
 /// 单词值时 kebab == camel，wire 名 github/reading/modern）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "kebab-case")]
@@ -1282,6 +1282,8 @@ mod tests {
         assert_eq!(settings.zoom_percent, 100);
         assert_eq!(settings.sidebar_width, 280);
         assert_eq!(settings.theme, ThemeMode::System);
+        // 默认 github = 现状 GitHub 观感（存量用户零变化），不是可选项
+        assert_eq!(settings.render_theme, RenderTheme::Github);
         assert_eq!(settings.frontmatter_display, FrontmatterDisplay::Card);
         // 默认跟随窗口宽度（MPE 行为）：固定列宽是可选项，不是出厂状态
         assert_eq!(settings.reading_width, ReadingWidth::Fluid);
@@ -1339,6 +1341,18 @@ mod tests {
             );
         }
 
+        // 三档渲染主题的 wire 值即前端 `RenderTheme` 字面量联合，拼错一个档位就整档失效
+        for (value, wire) in [
+            (RenderTheme::Github, "github"),
+            (RenderTheme::Reading, "reading"),
+            (RenderTheme::Modern, "modern"),
+        ] {
+            assert_eq!(
+                serde_json::to_value(value).expect("序列化不应失败"),
+                serde_json::Value::from(wire)
+            );
+        }
+
         for (value, wire) in [
             (FrontmatterDisplay::Card, "card"),
             (FrontmatterDisplay::Hidden, "hidden"),
@@ -1366,6 +1380,7 @@ mod tests {
     fn round_trips_full_payload_from_frontend() {
         let raw = br#"{
             "theme": "dark",
+            "renderTheme": "reading",
             "fontSize": 18,
             "zoomPercent": 125,
             "readingWidth": "wide",
@@ -1381,6 +1396,7 @@ mod tests {
         settings.sanitize();
 
         assert_eq!(settings.theme, ThemeMode::Dark);
+        assert_eq!(settings.render_theme, RenderTheme::Reading);
         assert_eq!(settings.font_size, 18);
         assert_eq!(settings.zoom_percent, 125);
         assert_eq!(settings.reading_width, ReadingWidth::Wide);
