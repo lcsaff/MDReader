@@ -1,12 +1,37 @@
 /**
- * 渲染主题 C「现代风」桥接 + 增量 —— 渐变标题、卡片化代码块、徽章（现代文档站）。
+ * 渲染主题 C「现代风」桥接 + 增量 —— 渐变标题、卡片化代码块、色彩桥（现代文档站）。
  * 选择器由 postcss themePrefixer 加 [data-md-style="modern"] 前缀。
  * 基底 modern/base.css（typora-vue-theme fork）由 fetch-themes.mjs 产出。
  * 本文件做两件事：
- *   ① 增量：渐变标题、卡片化代码块（现代文档站气质）。
+ *   ① 增量：渐变标题、卡片化代码块、色彩桥（现代文档站气质）。
  *   ② 字阶引擎重绑（见「字阶引擎重绑」一节）：基底把 h1–h6 字阶硬编码成 rem、
  *      不认 --md-reading-size，这里换算成引擎字号的倍数，设置里的字号/缩放才生效。
  */
+
+/* ── 色彩桥 ─────────────────────────────────────────────────────
+   底/字色指到语义 tokens，深浅随明暗自动翻转（spec：A/C 深色走变量桥自然翻转）。
+   基底的 body 级硬编码色（#34495e 等）由本桥在同特异下靠源序压过。
+   标题字色只管 h3–h6：h1/h2 的字色归下面的渐变规则（color: transparent + 背景裁字），
+   在任何底色上都保持透明——本桥不放任何会命中 h1/h2 自身的字色声明。
+   标题内链接是补充映射：基底把 h2/h3 锚点字色写死 #34495e（元素级声明不吃继承，
+   深色下 ~1.7:1 不可读），单独映射到 --md-fg-heading——只上色 a、不碰 h1/h2 自身
+   的 color，压不过渐变。blockquote 的弱化灰 #777、链接绿 #42b983 等主题化弱化/装饰
+   色不动（浅色下本就是同档弱化，非不可读文本）。 */
+.md-content {
+  background: var(--md-bg-paper);
+  color: var(--md-fg-body);
+}
+.markdown-body h3,
+.markdown-body h4,
+.markdown-body h5,
+.markdown-body h6 {
+  color: var(--md-fg-heading);
+}
+.markdown-body h2 a,
+.markdown-body h3 a {
+  color: var(--md-fg-heading);
+}
+
 .markdown-body h1,
 .markdown-body h2 {
   background: linear-gradient(90deg, var(--md-static-accent-500), var(--md-static-violet-500));
@@ -16,7 +41,11 @@
 }
 /* 卡片化代码块 */
 .md-content pre {
-  border-radius: 10px;
+  /* 圆角实际生效的是共享层 markdown.css 的 .md-content pre{border-radius:12px}：
+     特异性同为 (0,1,1)、共享层在 bundle 更靠后（main.tsx 引入顺序）压过本文件，
+     这里不写圆角（写了也是死声明）。 */
+  /* 代码横向滚动在内层 code.hljs 上（vditor 注入的 hljs 主题 CSS 所致），
+     未高亮、无 .hljs 的代码块长行会被裁掉——已知边缘，接受。 */
   overflow: hidden;
   box-shadow: 0 2px 8px rgba(30, 41, 99, 0.1);
 }
