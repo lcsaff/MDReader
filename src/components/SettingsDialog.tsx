@@ -356,7 +356,7 @@ export function SettingsDialog({ onClose, onOpenLark }: SettingsDialogProps) {
   /**
    * 当前分区。刻意**不持久化**：设置页每次都从「外观」开始，
    * 记住上次停在哪反而让"打开设置看到的东西"变得不可预测，
-   * 而这三个分区加起来也就八项，找起来不费事。
+   * 而这三个分区加起来也就九项，找起来不费事。
    */
   const [section, setSection] = useState<SectionId>("appearance");
   const current = SECTIONS.find((item) => item.id === section) ?? SECTIONS[0];
