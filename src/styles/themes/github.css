@@ -1,0 +1,57 @@
+/**
+ * 渲染主题 A「克制风」桥接层 —— github-markdown-css 基底的变量覆盖。
+ *
+ * 从 styles/markdown.css「一、变量桥」迁入。选择器由 postcss.config.js 的
+ * themePrefixer 统一加 [data-md-style="github"] 前缀；深浅切换仍收敛在 tokens.css
+ * 第 2 层。**main.tsx 里本文件须在 github 基底之后引入**（源顺序压过基底媒体查询取值）。
+ */
+
+/* ══════════════════════════════════════════════════════════════
+   一、.markdown-body 变量桥 —— 颜色与字体全部走 tokens.css
+   ══════════════════════════════════════════════════════════════ */
+
+.markdown-body {
+  /* 基底的媒体查询会把 color-scheme 写死成「系统侧」的值；恢复继承，
+     让 index.css 在 :root 上按 data-theme 收敛出的 color-scheme 生效
+     （否则「应用浅色 + 系统深色」时正文里的滚动条 / 复选框会渲染成深色件） */
+  color-scheme: inherit;
+
+  /* 字体栈：必须换成带 Microsoft YaHei 的栈（tokens.css 注释），
+     基底默认栈在 Windows 中文环境会串味 */
+  --fontStack-sansSerif: var(--md-font-ui);
+  --fontStack-monospace: var(--md-font-mono);
+
+  /* 前景 */
+  --fgColor-default: var(--md-text-primary);
+  --fgColor-muted: var(--md-text-secondary); /* 引用块 / h6 / 脚注 */
+  --fgColor-accent: var(--md-accent);
+  --fgColor-success: var(--md-success);
+  --fgColor-attention: var(--md-warn);
+  --fgColor-danger: var(--md-danger);
+  /* done（GitHub 紫，[!IMPORTANT] 告警块用）：Token 层无紫色，归并到 accent */
+  --fgColor-done: var(--md-accent);
+
+  /* 背景。--bgColor-default 是深色模式最容易翻车的点：
+     基底给 .markdown-body 写了 background-color: var(--bgColor-default)，
+     不桥接的话「应用深色 + 系统浅色」会得到一大块刺眼的 #ffffff 白底 */
+  --bgColor-default: var(--md-bg-canvas);
+  --bgColor-muted: var(--md-bg-code); /* 代码块底 / 表格偶数行 */
+  --bgColor-neutral-muted: var(--md-bg-inline-code); /* 行内代码底（保留项要求） */
+  --bgColor-attention-muted: var(--md-accent-soft); /* ==mark== 底，与旧实现同款取色 */
+  --bgColor-danger-muted: var(--md-bg-hover-danger);
+
+  /* 边框 */
+  --borderColor-default: var(--md-border-l3); /* 表格框线 / 引用块左线 */
+  --borderColor-muted: var(--md-border-l2); /* h1/h2 下划线 / hr / 表格行线 */
+  --borderColor-neutral-muted: var(--md-border-l2); /* kbd 描边 */
+  --borderColor-accent-emphasis: var(--md-accent);
+  --borderColor-success-emphasis: var(--md-success);
+  --borderColor-attention-emphasis: var(--md-warn);
+  --borderColor-danger-emphasis: var(--md-danger);
+  --borderColor-done-emphasis: var(--md-accent);
+  --focus-outlineColor: var(--md-accent);
+
+  /* --color-prettylights-syntax-* 刻意不桥接：那套变量只被 .pl-*（starry-night
+     高亮产物）消费，本项目代码高亮走 hljs（Vditor highlightRender 注入
+     github / github-dark 主题 CSS），.pl-* 节点根本不会出现 */
+}
