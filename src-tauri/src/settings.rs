@@ -211,6 +211,21 @@ pub enum ThemeMode {
     Dark,
 }
 
+/// 正文渲染主题三态（观感层，DG 渲染主题体系）。默认 `github` = 现状 GitHub 观感，
+/// 存量用户零变化。取值与前端 `types/RenderTheme` 逐字一致（kebab-case 序列化，
+/// 单词值时 kebab == camel，wire 名 github/reading/modern）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum RenderTheme {
+    /// 克制风（现状 GitHub 观感，默认）
+    #[default]
+    Github,
+    /// 阅读风（衬线暖纸）
+    Reading,
+    /// 现代风（渐变卡片）
+    Modern,
+}
+
 /// 导出 HTML 的两种模式（FR-07）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "kebab-case")]
@@ -343,6 +358,8 @@ pub enum SidebarView {
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
     pub theme: ThemeMode,
+    /// 正文渲染主题（默认 github = 现状观感）
+    pub render_theme: RenderTheme,
     /// 正文字号（px，范围 14–20，DG 5.4 基准 16）
     pub font_size: u16,
     /// 缩放百分比，范围 90–150（DG 5.2 状态栏）
@@ -375,6 +392,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             theme: ThemeMode::System,
+            render_theme: RenderTheme::Github,
             font_size: FONT_SIZE_DEFAULT,
             zoom_percent: ZOOM_DEFAULT,
             reading_width: ReadingWidth::Fluid,
@@ -1212,8 +1230,9 @@ mod tests {
     /// 契约 A（2026-08-18 批次 1.3）：`settings.json` / IPC 载荷的 **全部** 顶层 key。
     /// 与 TS `types/index.ts` 的 `SETTINGS_KEY_MAP`、`stores/settings.ts` 的
     /// `DEFAULT_SETTINGS` 一一对应。改这里等于改前后端契约，必须三处同改。
-    const CONTRACT_KEYS: [&str; 15] = [
+    const CONTRACT_KEYS: [&str; 16] = [
         "theme",
+        "renderTheme",
         "fontSize",
         "zoomPercent",
         "readingWidth",

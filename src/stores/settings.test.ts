@@ -34,6 +34,7 @@ import {
 /** 与 src-tauri/src/settings.rs 的 Settings 字段逐字对应（camelCase 序列化后） */
 const RUST_WIRE_KEYS = [
   "theme",
+  "renderTheme",
   "fontSize",
   "zoomPercent",
   // 与 Rust 侧一致：正文列宽紧挨着字号/缩放（同属排版一族）。
