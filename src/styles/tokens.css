@@ -48,6 +48,14 @@
   --md-static-amber-500: #f59e0b;
   --md-static-amber-600: #dd8629;
 
+  /* 渲染主题 B 阅读风（暖纸）：浅色纸感 + 深色纸感两套台阶 */
+  --md-static-paper-light: #fdfcf9;
+  --md-static-paper-dark: #201d1a;
+  --md-static-ink-light: #3b3a36;
+  --md-static-ink-dark: #d8d2c6;
+  /* 渲染主题 C 现代风：渐变强调 */
+  --md-static-violet-500: #8b5cf6;
+
   /* ── 第 2 层：语义别名（浅色主题为默认） ───────────────────── */
 
   /* 背景：浅色四层全是纯白，层次靠描边与阴影拉开，只有侧栏降一档 */
@@ -57,6 +65,11 @@
   --md-bg-layer: #ffffff;
   --md-bg-code: var(--md-static-neutral-60);
   --md-bg-inline-code: rgba(0, 0, 0, 0.05);
+
+  /* 渲染主题的纸感底与字色（B/C 共用，深浅两态各绑一次） */
+  --md-bg-paper: var(--md-static-paper-light);
+  --md-fg-body: var(--md-static-ink-light);
+  --md-fg-heading: var(--md-static-ink-light);
 
   /* 交互叠加：hover 与"选中"共用同一枚半透明色，叠在什么底上就适配什么层级 */
   --md-bg-hover: rgba(38, 49, 72, 0.06);
@@ -147,6 +160,10 @@
     --md-bg-code: var(--md-static-dark-layer-1);
     --md-bg-inline-code: rgba(255, 255, 255, 0.08);
 
+    --md-bg-paper: var(--md-static-paper-dark);
+    --md-fg-body: var(--md-static-ink-dark);
+    --md-fg-heading: var(--md-static-ink-dark);
+
     --md-bg-hover: rgba(255, 255, 255, 0.08);
     --md-bg-active: rgba(255, 255, 255, 0.14);
     --md-bg-hover-danger: rgba(242, 90, 90, 0.15);
@@ -188,6 +205,10 @@
   --md-bg-layer: var(--md-static-dark-layer-3);
   --md-bg-code: var(--md-static-dark-layer-1);
   --md-bg-inline-code: rgba(255, 255, 255, 0.08);
+
+  --md-bg-paper: var(--md-static-paper-dark);
+  --md-fg-body: var(--md-static-ink-dark);
+  --md-fg-heading: var(--md-static-ink-dark);
 
   --md-bg-hover: rgba(255, 255, 255, 0.08);
   --md-bg-active: rgba(255, 255, 255, 0.14);
