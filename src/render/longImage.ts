@@ -27,6 +27,7 @@
  */
 
 import { emitPrintReady, readMarkdown } from "../services/ipc";
+import { applyRenderThemeAttribute, useSettingsStore } from "../stores/settings";
 import { parentDirOf } from "../utils/path";
 import {
   isRecord,
@@ -205,6 +206,9 @@ function applyLongImageCss(imageWidth: number): void {
  * 长图里出现顶栏/左栏，就等于把应用界面截图发给了同事。
  */
 export async function renderLongImagePage(job: LongImageJob): Promise<void> {
+  await useSettingsStore.getState().load();
+  applyRenderThemeAttribute(useSettingsStore.getState().renderTheme);
+
   try {
     const payload = await readMarkdown(job.source);
     const html = await buildPrintDocument(payload.content, {

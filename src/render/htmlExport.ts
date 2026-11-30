@@ -28,7 +28,13 @@
 
 import { t } from "../i18n/zh-CN";
 import { renderMarkdown } from "./preview";
-import type { FileEncoding, FrontmatterDisplay, ResolvedTheme } from "../types";
+import { useSettingsStore } from "../stores/settings";
+import type {
+  FileEncoding,
+  FrontmatterDisplay,
+  RenderTheme,
+  ResolvedTheme,
+} from "../types";
 import {
   absolutizeCssUrls,
   CSS_URL_RE,
@@ -421,13 +427,15 @@ function fenceStyleContent(css: string): string {
 function buildDocument(params: {
   title: string;
   theme: ResolvedTheme;
+  /** 渲染主题（settings.renderTheme）：主题规则全挂在 [data-md-style] 前缀下，根上不写就全丢 */
+  renderTheme: RenderTheme;
   styles: string;
   body: string;
 }): string {
   const title = escapeHtml(params.title.trim() === "" ? t.app.name : params.title.trim(), true);
   return [
     "<!doctype html>",
-    `<html lang="zh-CN" data-theme="${params.theme}">`,
+    `<html lang="zh-CN" data-theme="${params.theme}" data-md-style="${params.renderTheme}">`,
     "<head>",
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
@@ -512,6 +520,7 @@ export async function buildHtmlExport(
     const html = buildDocument({
       title: options.title,
       theme,
+      renderTheme: useSettingsStore.getState().renderTheme,
       styles,
       body: stage.host.innerHTML,
     });

@@ -38,6 +38,7 @@ import {
   exportHtml,
   readMarkdown,
 } from "../services/ipc";
+import { applyRenderThemeAttribute, useSettingsStore } from "../stores/settings";
 import type {
   ExportHtmlMode,
   FrontmatterDisplay,
@@ -538,8 +539,9 @@ export async function buildPrintDocument(
 
     return [
       "<!doctype html>",
-      // data-theme 写死 light：打印恒用浅色，理由见文件头注释
-      '<html lang="zh-CN" data-theme="light">',
+      // data-theme 写死 light：打印恒用浅色，理由见文件头注释；
+      // data-md-style 跟随 settings.renderTheme，排版主题与阅读区同源（样式同源的命门）
+      `<html lang="zh-CN" data-theme="light" data-md-style="${useSettingsStore.getState().renderTheme}">`,
       "<head>",
       '<meta charset="utf-8">',
       `<title>${escapeHtml(title, false)}</title>`,
@@ -575,7 +577,8 @@ export async function buildPrintDocument(
 export function mountPrintDocument(html: string): void {
   const parsed = new DOMParser().parseFromString(html, "text/html");
 
-  // <html> 上的属性（data-theme="light" / lang）必须搬过来，否则主题变量还是跟着旧文档走
+  // <html> 上的属性（data-theme="light" / data-md-style / lang）必须搬过来，
+  // 否则主题变量还是跟着旧文档走
   for (const attribute of Array.from(parsed.documentElement.attributes)) {
     document.documentElement.setAttribute(attribute.name, attribute.value);
   }
@@ -642,6 +645,11 @@ async function runHeadlessHtmlExport(job: PrintJob): Promise<void> {
  * 打印文档里出现顶栏/左栏就是这次改造要消灭的东西。
  */
 export async function renderPrintPage(job: PrintJob): Promise<void> {
+  // 隐藏窗不挂 React，需读 settings 拿 renderTheme（buildHtmlExport / buildPrintDocument
+  // 都从 store 取渲染主题；放在模式分流之前，`html` 无 UI 路径同样吃得到）
+  await useSettingsStore.getState().load();
+  applyRenderThemeAttribute(useSettingsStore.getState().renderTheme);
+
   if (job.mode === "html") {
     await runHeadlessHtmlExport(job);
     return;
