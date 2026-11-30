@@ -14,6 +14,20 @@ const THEME_PREFIX_MAP = [
   { match: /styles[\\/]themes[\\/]modern([\\/].*)?\.css$/, prefix: '[data-md-style="modern"]' },
 ];
 
+// 拆出首个复合选择器（到第一个组合符为止；[] / () 内的空白与 + ~ > 不算组合符）
+function splitFirstCompound(selector) {
+  let depth = 0;
+  for (let i = 0; i < selector.length; i++) {
+    const ch = selector[i];
+    if (ch === "[" || ch === "(") depth += 1;
+    else if (ch === "]" || ch === ")") depth -= 1;
+    else if (depth === 0 && /[\s>+~]/.test(ch)) {
+      return [selector.slice(0, i), selector.slice(i)];
+    }
+  }
+  return [selector, ""];
+}
+
 function themePrefixer() {
   return {
     postcssPlugin: "theme-prefix-selector",
@@ -32,10 +46,19 @@ function themePrefixer() {
         ) {
           return;
         }
+        const soloRoot = rule.selectors.length === 1;
         rule.selectors = rule.selectors.map((selector) => {
           const trimmed = selector.trim();
-          if (trimmed === ":root" || trimmed === "html") return prefix;
-          return `${prefix} ${trimmed}`;
+          // 单独成规则的精确 :root / html → 光前缀（零特异性属性选择器即命中 <html>）
+          if (soloRoot && (trimmed === ":root" || trimmed === "html")) return prefix;
+          const [first, rest] = splitFirstCompound(trimmed);
+          // 首个复合以 :root / html 开头（但非精确 :root / html）→ 属性注入进首个复合，
+          // 避免出现 [data-md-style="x"] html body 这种永远命不中的死选择器
+          if (/^(:root|html)(?![\w-])/.test(first)) {
+            return `${first}${prefix}${rest}`;
+          }
+          // 通用场景：:where() 零特异性后代前缀，保持与共享层的特异性/源顺序竞争不变
+          return `:where(${prefix}) ${trimmed}`;
         });
       });
     },
