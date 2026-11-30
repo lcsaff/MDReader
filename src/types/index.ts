@@ -299,8 +299,13 @@ export interface WindowGeometry {
 /** 左栏视图（F20 文件夹模式，DG 5.3.1）：最近列表 / 文件夹树，互斥切换（Rust: SidebarView） */
 export type SidebarView = "recent" | "tree";
 
+/** 渲染主题三态（正文观感层，Rust: render_theme）。默认 github = 现状 GitHub 观感 */
+export type RenderTheme = "github" | "reading" | "modern";
+
 export interface Settings {
   theme: Theme;
+  /** 正文渲染主题（Rust: render_theme；默认 github = 现状观感，零变化） */
+  renderTheme: RenderTheme;
   /** 正文字号档位 14–20px（DG 6.7；Rust: font_size） */
   fontSize: number;
   /** 缩放百分比 90–150（DG 5.2 状态栏；Rust: zoom_percent） */
@@ -337,6 +342,7 @@ export interface Settings {
  */
 const SETTINGS_KEY_MAP: Record<keyof Settings, true> = {
   theme: true,
+  renderTheme: true,
   fontSize: true,
   zoomPercent: true,
   readingWidth: true,
