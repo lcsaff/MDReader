@@ -18,6 +18,7 @@ import type {
   FrontmatterDisplay,
   ReadingStyleVars,
   ReadingWidth,
+  RenderTheme,
   ResolvedTheme,
   Settings,
   SidebarView,
@@ -56,6 +57,12 @@ export const FONT_SIZE_PRESETS: readonly number[] = [14, 15, 16, 17, 18, 19, 20]
 export const READING_WIDTHS: readonly ReadingWidth[] = ["fluid", "medium", "wide"];
 
 /**
+ * 渲染主题三态（设置页顺序取此表 = 迁移白名单 = UI 顺序，单一源）。
+ * 默认 github = 现状 GitHub 观感，存量用户零变化。
+ */
+export const RENDER_THEMES: readonly RenderTheme[] = ["github", "reading", "modern"];
+
+/**
  * 左栏宽度（DG 5.2）。此前 uiState（200–360）、tokens.css（264–420）、Rust（260）
  * 三处打架，本次按 UPGRADE_PLAN 4.3 与全局契约统一为 264–420，默认 280（= tokens.css）。
  */
@@ -79,6 +86,7 @@ export const DEFAULT_WINDOW_GEOMETRY: WindowGeometry = {
 
 export const DEFAULT_SETTINGS: Settings = {
   theme: "system",
+  renderTheme: "github",
   fontSize: FONT_SIZE_DEFAULT,
   zoomPercent: ZOOM_DEFAULT,
   readingWidth: "fluid",
@@ -102,6 +110,8 @@ interface SettingsState extends Settings {
 
   load: () => Promise<void>;
   setTheme: (theme: Theme) => void;
+  /** 切换正文渲染主题（落到 <html data-md-style>，纯 CSS 属性切换、瞬时生效） */
+  setRenderTheme: (renderTheme: RenderTheme) => void;
   /** 状态栏月亮钮：system → light → dark → system（UPGRADE_PLAN 1.5） */
   cycleTheme: () => void;
   setResolvedTheme: (theme: ResolvedTheme) => void;
@@ -238,6 +248,7 @@ export function migrateSettings(raw: unknown): Settings {
 
   return {
     theme: pickEnum(raw["theme"], THEMES, DEFAULT_SETTINGS.theme),
+    renderTheme: pickEnum(raw["renderTheme"], RENDER_THEMES, DEFAULT_SETTINGS.renderTheme),
     fontSize: pickNumber(
       raw["fontSize"] ?? raw["readingFontSize"],
       DEFAULT_SETTINGS.fontSize,
@@ -319,6 +330,17 @@ export function applyThemeAttribute(theme: Theme): ResolvedTheme {
     }
   }
   return theme === "system" ? systemResolvedTheme() : theme;
+}
+
+/**
+ * 把渲染主题落到 <html data-md-style>：三套主题 CSS 靠此属性前缀选择器隔离，
+ * 切换是纯 CSS 属性切换（瞬时、无重渲染、不动滚动）。
+ * 导出/打印/长图把同一属性写到各自文档根，样式与阅读区同源。
+ */
+export function applyRenderThemeAttribute(renderTheme: RenderTheme): void {
+  if (typeof document !== "undefined") {
+    document.documentElement.setAttribute("data-md-style", renderTheme);
+  }
 }
 
 let disposeSystemThemeWatch: (() => void) | null = null;
@@ -409,6 +431,7 @@ function snapshotSettings(): Settings {
   const state = useSettingsStore.getState();
   return {
     theme: state.theme,
+    renderTheme: state.renderTheme,
     fontSize: state.fontSize,
     zoomPercent: state.zoomPercent,
     readingWidth: state.readingWidth,
@@ -459,6 +482,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       loaded: true,
       resolvedTheme: applyThemeAttribute(settings.theme),
     });
+    applyRenderThemeAttribute(settings.renderTheme);
     startSystemThemeWatch();
 
     // 读到旧字段：迁移结果立刻回写一次，把 settings.json 升到新格式
@@ -469,6 +493,12 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
 
   setTheme: (theme) => {
     set({ theme, resolvedTheme: applyThemeAttribute(theme) });
+    persist();
+  },
+
+  setRenderTheme: (renderTheme) => {
+    set({ renderTheme });
+    applyRenderThemeAttribute(renderTheme);
     persist();
   },
 
