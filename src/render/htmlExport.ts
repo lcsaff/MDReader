@@ -424,7 +424,8 @@ function fenceStyleContent(css: string): string {
   return css.replace(/<\/(style)/gi, "<\\/$1").replace(/<!--/g, "<\\!--");
 }
 
-function buildDocument(params: {
+/** 导出（原为模块私有）供 htmlExport.test.ts 锁「<html> 必带 data-md-style」不变式 */
+export function buildDocument(params: {
   title: string;
   theme: ResolvedTheme;
   /** 渲染主题（settings.renderTheme）：主题规则全挂在 [data-md-style] 前缀下，根上不写就全丢 */

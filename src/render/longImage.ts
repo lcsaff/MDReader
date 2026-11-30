@@ -206,10 +206,10 @@ function applyLongImageCss(imageWidth: number): void {
  * 长图里出现顶栏/左栏，就等于把应用界面截图发给了同事。
  */
 export async function renderLongImagePage(job: LongImageJob): Promise<void> {
-  await useSettingsStore.getState().load();
-  applyRenderThemeAttribute(useSettingsStore.getState().renderTheme);
-
   try {
+    await useSettingsStore.getState().load();
+    applyRenderThemeAttribute(useSettingsStore.getState().renderTheme);
+
     const payload = await readMarkdown(job.source);
     const html = await buildPrintDocument(payload.content, {
       // 长图不插目录页：它是一整条内容流，凭空多一屏目录只会让人以为发错了

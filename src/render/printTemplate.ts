@@ -645,17 +645,17 @@ async function runHeadlessHtmlExport(job: PrintJob): Promise<void> {
  * 打印文档里出现顶栏/左栏就是这次改造要消灭的东西。
  */
 export async function renderPrintPage(job: PrintJob): Promise<void> {
-  // 隐藏窗不挂 React，需读 settings 拿 renderTheme（buildHtmlExport / buildPrintDocument
-  // 都从 store 取渲染主题；放在模式分流之前，`html` 无 UI 路径同样吃得到）
-  await useSettingsStore.getState().load();
-  applyRenderThemeAttribute(useSettingsStore.getState().renderTheme);
-
-  if (job.mode === "html") {
-    await runHeadlessHtmlExport(job);
-    return;
-  }
-
   try {
+    // 隐藏窗不挂 React，需读 settings 拿 renderTheme（buildHtmlExport / buildPrintDocument
+    // 都从 store 取渲染主题；放在模式分流之前，`html` 无 UI 路径同样吃得到）
+    await useSettingsStore.getState().load();
+    applyRenderThemeAttribute(useSettingsStore.getState().renderTheme);
+
+    if (job.mode === "html") {
+      await runHeadlessHtmlExport(job);
+      return;
+    }
+
     const payload = await readMarkdown(job.source);
     const html = await buildPrintDocument(payload.content, {
       includeToc: job.includeToc,
