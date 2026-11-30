@@ -20,6 +20,9 @@ test-corpus/big-10mb.md
 docs/m0/*.pdf
 docs/m0/*.png
 
+# ---- git worktree 隔离目录 ----
+.worktrees/
+
 # ---- 编辑器 / 系统 ----
 .vscode/*
 !.vscode/extensions.json
