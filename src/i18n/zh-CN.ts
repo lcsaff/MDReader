@@ -741,6 +741,13 @@ export const zhCN = {
     readingWidthWide: "宽",
     readingWidthHint: "适中 748 px、宽 1000 px 是固定列宽，宽屏上不至于一行读到串行",
 
+    /* 渲染主题（正文与导出的排版风格，切 <html data-md-style>） */
+    renderTheme: "渲染主题",
+    renderThemeHint: "正文与导出的排版风格，切换即时生效",
+    renderThemeGithub: "克制风",
+    renderThemeReading: "阅读风",
+    renderThemeModern: "现代风",
+
     /* 代码折行（两档标签直接说后果，不写"开 / 关"） */
     codeWrap: "代码块折行",
     codeWrapOn: "折行",

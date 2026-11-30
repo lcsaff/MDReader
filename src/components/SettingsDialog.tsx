@@ -56,10 +56,17 @@ import { t } from "../i18n/zh-CN";
 import {
   FONT_SIZE_PRESETS,
   READING_WIDTHS,
+  RENDER_THEMES,
   ZOOM_PRESETS,
   useSettingsStore,
 } from "../stores/settings";
-import type { ExportHtmlMode, FrontmatterDisplay, ReadingWidth, Theme } from "../types";
+import type {
+  ExportHtmlMode,
+  FrontmatterDisplay,
+  ReadingWidth,
+  RenderTheme,
+  Theme,
+} from "../types";
 import { Glyph } from "./ui";
 
 /* ── 对外契约（App.tsx 按这个形状接线，与 ExportDialog / LarkSettingsDialog 同构） ── */
@@ -170,6 +177,17 @@ const READING_WIDTH_LABELS: Record<ReadingWidth, string> = {
 /** 顺序取自 store 的 READING_WIDTHS（迁移用的白名单与 UI 顺序共用一张表） */
 const READING_WIDTH_OPTIONS: readonly ChipOption<ReadingWidth>[] = READING_WIDTHS.map(
   (width) => ({ value: width, label: READING_WIDTH_LABELS[width] }),
+);
+
+const RENDER_THEME_LABELS: Record<RenderTheme, string> = {
+  github: t.settingsDialog.renderThemeGithub,
+  reading: t.settingsDialog.renderThemeReading,
+  modern: t.settingsDialog.renderThemeModern,
+};
+
+/** 顺序取自 store 的 RENDER_THEMES（白名单与 UI 顺序共用一张表） */
+const RENDER_THEME_OPTIONS: readonly ChipOption<RenderTheme>[] = RENDER_THEMES.map(
+  (theme) => ({ value: theme, label: RENDER_THEME_LABELS[theme] }),
 );
 
 /**
@@ -321,6 +339,7 @@ export function SettingsDialog({ onClose, onOpenLark }: SettingsDialogProps) {
   const fontSize = useSettingsStore((state) => state.fontSize);
   const zoomPercent = useSettingsStore((state) => state.zoomPercent);
   const readingWidth = useSettingsStore((state) => state.readingWidth);
+  const renderTheme = useSettingsStore((state) => state.renderTheme);
   const codeWrap = useSettingsStore((state) => state.codeWrap);
   const frontmatterDisplay = useSettingsStore((state) => state.frontmatterDisplay);
   const htmlExportMode = useSettingsStore((state) => state.htmlExportMode);
@@ -329,6 +348,7 @@ export function SettingsDialog({ onClose, onOpenLark }: SettingsDialogProps) {
   const setFontSize = useSettingsStore((state) => state.setFontSize);
   const setZoomPercent = useSettingsStore((state) => state.setZoomPercent);
   const setReadingWidth = useSettingsStore((state) => state.setReadingWidth);
+  const setRenderTheme = useSettingsStore((state) => state.setRenderTheme);
   const setCodeWrap = useSettingsStore((state) => state.setCodeWrap);
   const setFrontmatterDisplay = useSettingsStore((state) => state.setFrontmatterDisplay);
   const setHtmlExportMode = useSettingsStore((state) => state.setHtmlExportMode);
@@ -498,6 +518,18 @@ export function SettingsDialog({ onClose, onOpenLark }: SettingsDialogProps) {
 
             {current.id === "reading" ? (
               <div className="mt-2">
+                <SettingRow
+                  label={t.settingsDialog.renderTheme}
+                  hint={t.settingsDialog.renderThemeHint}
+                >
+                  <SegmentedGroup
+                    label={t.settingsDialog.renderTheme}
+                    value={renderTheme}
+                    options={RENDER_THEME_OPTIONS}
+                    onSelect={setRenderTheme}
+                  />
+                </SettingRow>
+
                 <SettingRow
                   label={t.settingsDialog.readingWidth}
                   hint={t.settingsDialog.readingWidthHint}
