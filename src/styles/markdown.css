@@ -522,6 +522,17 @@
   max-width: 100%;
 }
 
+/*
+ * 手写/粘贴的内联 SVG 图：净化层剥掉 <style> 块与 style 属性后，文字 fill 会
+ * 落回默认黑色，深色主题下整段隐形。让未显式着色的文字跟随正文颜色；
+ * 显式写了 fill 的不动（attribute 保留），Mermaid 产物自带 <style> 且按 id 着色
+ * （svg 上有 aria-roledescription），不掺和。
+ */
+.md-content svg:not([aria-roledescription]) text:not([fill]),
+.md-content svg:not([aria-roledescription]) tspan:not([fill]) {
+  fill: currentColor;
+}
+
 .md-content .katex-display {
   margin: var(--md-reading-size) 0;
   overflow-x: auto;

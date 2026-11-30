@@ -140,8 +140,9 @@ const PURIFY_CONFIG = {
   USE_PROFILES: { html: true, svg: true, svgFilters: true, mathMl: true },
   // 代码高亮与 Mermaid 依赖 class；锚点跳转依赖 id
   ADD_ATTR: ["id", "class", "target", "rel", "data-lang", "data-anchor"],
-  // 禁止内联事件与自定义样式表注入
-  FORBID_TAGS: ["style", "iframe", "object", "embed", "form"],
+  // 禁止内联事件与自定义样式表注入；SVG 的 <image> 会按 href 真发外网请求（红线 4），
+  // 与 <img> 走占位策略不同——直接禁掉
+  FORBID_TAGS: ["style", "iframe", "object", "embed", "form", "image"],
   FORBID_ATTR: ["style", "srcdoc", "formaction"],
   KEEP_CONTENT: true,
 };
@@ -528,13 +529,67 @@ function buildMathOptions() {
 /* ── 3. DOMPurify 后处理 ────────────────────────────────────── */
 
 /**
+ * SVG 里承载图形/文字的子元素（不含 title/desc——它们与 HTML 同名元素有歧义，
+ * 也不含 use/image/foreignObject/SMIL——攻击面，不回收）。
+ */
+const SVG_CHILD_SELECTOR = [
+  "rect", "circle", "ellipse", "line", "polyline", "polygon", "path",
+  "g", "text", "tspan", "textpath", "defs", "marker", "symbol",
+  "clippath", "mask", "filter", "lineargradient", "radialgradient",
+  "stop", "pattern",
+].join(", ");
+
+/**
+ * 内联 SVG 结构修复（DOMPurify 前置步骤）。
+ *
+ * lute（markdown.sanitize）会把 <svg> 内单独成行的 <style>/<script>/<pre>/<textarea>
+ * 当 HTML 块切断段落（svg 内的空行同理），图形子元素被甩出 <svg> 变成「孤儿」；
+ * 随后 DOMPurify 的命名空间硬化把这些 HTML 命名空间里的 rect/text 连内容整体删除
+ * （实测：只剩 `<svg></svg>` 空壳，流程图里的文字整个消失——用户报的
+ * 「流程图中的文本没法渲染」）。
+ *
+ * 对策：把散落的 SVG 子元素按文档顺序挂回最近的前置 <svg>，再交给 DOMPurify——
+ * 重新序列化后解析器会把它们恢复成合法的 SVG 命名空间子树，照常走属性级消毒。
+ * 攻击面不回收：use/foreignObject/animate/set 会被 DOMPurify 的 svgDisallowed 拒绝，
+ * image 由 PURIFY_CONFIG.FORBID_TAGS 兜底，事件属性照旧全剥。
+ */
+function repairInlineSvgStructure(html: string): string {
+  if (!html.includes("<svg")) {
+    return html;
+  }
+  const body = new DOMParser().parseFromString(html, "text/html").body;
+  const svgs = Array.from(body.querySelectorAll("svg"));
+  const orphans = Array.from(body.querySelectorAll(SVG_CHILD_SELECTOR)).filter(
+    (element) => element.closest("svg") === null,
+  );
+  if (orphans.length === 0) {
+    return html;
+  }
+  for (const orphan of orphans) {
+    if (orphan.closest("svg") !== null) {
+      // 修 <g> 这类容器时，它的子节点已经跟着回家了，别再拖去末尾重排
+      continue;
+    }
+    let target: SVGSVGElement | null = null;
+    for (const svg of svgs) {
+      if (svg.compareDocumentPosition(orphan) & Node.DOCUMENT_POSITION_FOLLOWING) {
+        target = svg;
+      }
+    }
+    target?.appendChild(orphan);
+  }
+  return body.innerHTML;
+}
+
+/**
  * 过滤一段 HTML 字符串（红线 1：这一层永不移除）。
  * 独立成函数是为了让调用方能「先净化、后写入」——
  * 直接把未净化的 HTML 赋给已挂载的容器会立刻触发 `<img onerror>`，
  * 净化再赋值就没有这个窗口期。
+ * 先做 repairInlineSvgStructure：见其注释——不修复的话内联 SVG 会被净化层清成空壳。
  */
 export function purifyHtml(html: string): string {
-  return DOMPurify.sanitize(html, PURIFY_CONFIG);
+  return DOMPurify.sanitize(repairInlineSvgStructure(html), PURIFY_CONFIG);
 }
 
 /**
@@ -556,6 +611,11 @@ function purifyDiagrams(container: HTMLElement): void {
       continue;
     }
     try {
+      // data-mermaid-source 的值是图表原文，流程图必然含 "-->" 箭头——会被
+      // DOMPurify 的 SAFE_FOR_XML 属性值检查（注释走私防御）误当注释剥掉，
+      // 错误卡片就永远拿不到回退源码（症状：语法错误只剩 mermaid 半成品报错图）。
+      // 与标签回填同理：它是本管线自己的记账属性，先存后回填，不走作者 HTML 的消毒通道。
+      const source = diagram.getAttribute(MERMAID_SOURCE_ATTR);
       const labels: [Element, string][] = [];
       for (const label of Array.from(diagram.querySelectorAll("foreignObject"))) {
         labels.push([
@@ -564,6 +624,9 @@ function purifyDiagrams(container: HTMLElement): void {
         ]);
       }
       DOMPurify.sanitize(diagram, DIAGRAM_PURIFY_CONFIG);
+      if (source !== null) {
+        diagram.setAttribute(MERMAID_SOURCE_ATTR, source);
+      }
       for (const [label, safeHtml] of labels) {
         if (label.isConnected) {
           label.innerHTML = safeHtml;
