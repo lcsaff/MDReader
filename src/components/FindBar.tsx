@@ -38,6 +38,7 @@ import { createPortal } from "react-dom";
 import { t } from "../i18n/zh-CN";
 import { onFindIndexInvalidated, setFindRoot } from "../render/find";
 import { useUiStateStore } from "../stores/uiState";
+import { Glyph } from "./ui";
 
 /* ── 常量（技术值，不是文案） ───────────────────────────────────── */
 
@@ -51,31 +52,7 @@ const BAR_TOP_GAP = 8;
 const SHAKE_OFFSET_PX = 4;
 const SHAKE_MS = 120;
 
-/* ── 图标：与 App / ContextMenu 同一套画法（24 视窗 / stroke 1.5 / currentColor） ── */
-
-function Glyph({
-  size,
-  children,
-}: {
-  readonly size: number;
-  readonly children: ReactNode;
-}) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.5}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      {children}
-    </svg>
-  );
-}
+/* ── 本条独有的图标（骨架 Glyph 收敛在 ./ui，24 视窗 / stroke 1.5 / currentColor） ── */
 
 function IconSearch() {
   return (

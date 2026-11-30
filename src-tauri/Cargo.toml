@@ -1,6 +1,9 @@
 [package]
 name = "mdnaonao"
-version = "0.1.0"
+# 版本号唯一源 = tauri.conf.json 的 `version`（2026-11 三处归一）：package.json 与本
+# 文件均不写 version（Cargo 默认 0.0.0，CARGO_PKG_VERSION 全仓无人引用）。改版本只改
+# tauri.conf.json 一处。勿在此回填 version——回填即成第二处会漂的版本号；勿引用
+# CARGO_PKG_VERSION——拿到的只是 0.0.0 占位，要版本走 `app.package_info().version`。
 description = "MDNaonao —— Windows 轻量 Markdown 查看器（严格只读）"
 authors = ["MDNaonao Contributors"]
 edition = "2021"
@@ -65,10 +68,8 @@ reqwest = { version = "0.12", features = ["json", "multipart"] }
 # 已于 2026-08-17 用 `cargo tree -i` 核对（tauri 2.11.5 环境）：
 #   wry v0.55.1 → webview2-com v0.38.2、windows v0.61.3
 # 升级 tauri 后必须重新核对这三个版本并同步此处。
-# M0-① PoC 脚手架用（M2 打印模板落地后，若 lib.rs 的 PoC 入口删除则一并复查）：
-# url —— file:// URL 构造；tokio —— 等待页面渲染的 sleep。二者本就是 tauri 的传递依赖，
-# 此处显式声明只是为了能直接 use（版本跟随 lockfile 已解析的结果）。
-url = "2"
+# tokio —— 等待页面渲染/窗口回收的 sleep（cmdline、capture、export、share 均在用）。
+# 本就是 tauri 的传递依赖，此处显式声明只是为了能直接 use（版本跟随 lockfile 已解析的结果）。
 tokio = { version = "1", features = ["time"] }
 
 [target.'cfg(windows)'.dependencies]

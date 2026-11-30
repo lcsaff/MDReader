@@ -67,7 +67,7 @@ pub struct DirChildren {
 /// * 文件只保留 [`files::is_supported`] 的五种扩展名。
 #[tauri::command]
 pub async fn list_dir_children(path: String) -> AppResult<DirChildren> {
-    let root = files::to_absolute(Path::new(&path));
+    let root = crate::util::fs::to_absolute(Path::new(&path));
     let meta = std::fs::symlink_metadata(&root)
         .map_err(|_| AppError::not_found(root.to_string_lossy().into_owned()))?;
     if !meta.is_dir() {
@@ -132,7 +132,7 @@ pub async fn list_dir_children(path: String) -> AppResult<DirChildren> {
 /// 「单根项目」的产品形态一致，也避免多 watcher 把目录句柄攒成卸载障碍）。
 #[tauri::command]
 pub async fn watch_dir(app: AppHandle, path: String) -> AppResult<()> {
-    let root = files::to_absolute(Path::new(&path));
+    let root = crate::util::fs::to_absolute(Path::new(&path));
     if !root.is_dir() {
         return Err(AppError::not_found(root.to_string_lossy().into_owned()));
     }

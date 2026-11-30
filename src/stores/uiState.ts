@@ -25,7 +25,7 @@ import {
   runFindQuery,
 } from "../render/find";
 import { useSettingsStore } from "./settings";
-import type { OutlineMode, Toast } from "../types";
+import type { OutlineMode } from "../types";
 
 /**
  * 左栏宽度约束（DG 5.2）。**唯一定义在 settings store**（264–420，默认 280），
@@ -81,8 +81,6 @@ interface UiState {
   lightboxSrc: string | null;
   /** 拖入文件的全窗虚线遮罩（FR-13） */
   dragOverlay: boolean;
-  /** 同屏最多 3 条（DG 6.3 toast 行） */
-  toasts: Toast[];
 
   toggleSidebar: () => void;
   setSidebarWidth: (width: number) => void;
@@ -101,13 +99,9 @@ interface UiState {
   invalidateFindIndex: () => void;
   setLightboxSrc: (src: string | null) => void;
   setDragOverlay: (visible: boolean) => void;
-  pushToast: (toast: Toast) => void;
-  dismissToast: (id: string) => void;
   /** Esc：关闭最上层浮层（DG 6.5）。返回 true 表示确实关掉了某一层 */
   closeTopLayer: () => boolean;
 }
-
-const TOAST_LIMIT = 3;
 
 export const useUiStateStore = create<UiState>()((set, get) => ({
   sidebarCollapsed: useSettingsStore.getState().sidebarCollapsed,
@@ -123,7 +117,6 @@ export const useUiStateStore = create<UiState>()((set, get) => ({
   findMissToken: 0,
   lightboxSrc: null,
   dragOverlay: false,
-  toasts: [],
 
   // 下面两个 action 只转发给 settings store（钳位 + 持久化在那边），
   // 本 store 的镜像字段由文件末尾的订阅回灌，不在这里 set，保证单一真源。
@@ -256,14 +249,6 @@ export const useUiStateStore = create<UiState>()((set, get) => ({
 
   setDragOverlay: (visible) => {
     set({ dragOverlay: visible });
-  },
-
-  pushToast: (toast) => {
-    set({ toasts: [...get().toasts, toast].slice(-TOAST_LIMIT) });
-  },
-
-  dismissToast: (id) => {
-    set({ toasts: get().toasts.filter((toast) => toast.id !== id) });
   },
 
   closeTopLayer: () => {

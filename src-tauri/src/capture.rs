@@ -6,27 +6,28 @@
 //! CDP 通道 `CallDevToolsProtocolMethod` 调 `Page.captureScreenshot`，
 //! 且必须显式设 `captureBeyondViewport: true`（默认值与 CapturePreview 一样只截可视区）。
 //!
-//! ## 编排（与 export.rs 的 PDF 链同构，刻意复用同一扇窗）
+//! ## 编排（与 export.rs 的 PDF 链同构，共用同一扇窗）
 //!
 //! ```text
 //! capture_long_image
-//!   ├─ arm_render_ready()        先挂 PRINT_READY 监听，再建窗口（顺序不能反）
-//!   ├─ open_capture_window()     隐藏窗口加载应用自身页面，initialization_script
-//!   │                            注入 export::PRINT_JOB_GLOBAL，mode = "image"
+//!   ├─ prepare_render_window()   建窗 + 等就绪（内部先挂 PRINT_READY 监听再建窗，
+//!   │                            顺序不能反）；隐藏窗口加载应用自身页面，
+//!   │                            initialization_script 注入 print_window 的
+//!   │                            PRINT_JOB_GLOBAL，mode = "image"
 //!   │                            → 前端 render/longImage.ts 按 720px 微信版式渲染
-//!   ├─ await_render_ready()      等 PRINT_READY（超时则按现状截图并 warn）
 //!   ├─ Emulation.setDeviceMetricsOverride   钉死宽度与 DPR（不受宿主显示器缩放影响）
 //!   ├─ Page.getLayoutMetrics     取整页内容高度（CSS px）
 //!   ├─ Page.captureScreenshot ×N 按 [`MAX_TEXTURE_HEIGHT_PX`] 分段
-//!   └─ close_capture_window()    无论成败都关，绝不留僵尸窗口
+//!   └─ close_render_window()     无论成败都关，绝不留僵尸窗口
 //! ```
 //!
-//! 三处刻意的复用（都来自 export.rs，**不再抄一份**）：
+//! 三处刻意的复用（**不再抄一份**）：
 //! * [`crate::export::call_cdp_method`] —— COM 侧 `CallDevToolsProtocolMethod` 的通用封装；
-//! * [`crate::export::PRINT_WINDOW_LABEL`] —— 同一个窗口 label。Tauri 2 的 ACL 按 label 授权，
-//!   `capabilities/print.json` 已经覆盖了它；换一个新 label 就得同步改 capabilities，
-//!   否则这扇窗连 `plugin:event|emit` 都调不动，PRINT_READY 永远发不出来；
-//! * [`crate::export::PRINT_JOB_GLOBAL`] / [`crate::export::PRINT_READY_EVENT`] ——
+//! * [`crate::print_window::PRINT_WINDOW_LABEL`] 与整套窗口生命周期 —— 同一个窗口 label。
+//!   Tauri 2 的 ACL 按 label 授权，`capabilities/print.json` 已经覆盖了它；
+//!   换一个新 label 就得同步改 capabilities，否则这扇窗连 `plugin:event|emit` 都调不动，
+//!   PRINT_READY 永远发不出来；
+//! * [`crate::print_window::PRINT_JOB_GLOBAL`] / [`crate::print_window::PRINT_READY_EVENT`] ——
 //!   与打印窗口同一套前后端契约，前端只多认一个 `mode: "image"`。
 //!
 //! ## 超长文档：为什么是「分段 + 前端 canvas 合成」而不是「Rust 自写 PNG 编码」
@@ -60,9 +61,9 @@ use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 
 use crate::error::{AppError, AppResult};
-use crate::export::{
-    call_cdp_method, decode_base64, PRINT_JOB_GLOBAL, PRINT_READY_EVENT, PRINT_WINDOW_LABEL,
-};
+use crate::export::call_cdp_method;
+use crate::print_window::{close_render_window, prepare_render_window, PRINT_WINDOW_LABEL};
+use crate::util::b64::decode_base64;
 
 // ---------------------------------------------------------------------------
 // 常量
@@ -97,20 +98,12 @@ const CAPTURE_WINDOW_HEIGHT: f64 = 1024.0;
 /// 半张图也比什么都没有强，且失败模式在日志里可查。
 const CAPTURE_READY_TIMEOUT_SECS: u64 = 60;
 
-/// 关掉旧窗口后、建新窗口前的让路时间（毫秒）。窗口销毁是异步排队的，
-/// 紧接着用同一个 label 建窗有概率撞上「label 已存在」。
-const WINDOW_RECYCLE_MS: u64 = 120;
-
 /// 改完设备参数（宽度 / DPR）后等布局重排的时间。
 /// 不等就取 `getLayoutMetrics`，拿到的是旧宽度下的高度，分段会整体错位。
 const METRICS_SETTLE_MS: u64 = 200;
 
 /// 注入任务里的 `mode` 值。**必须与 `src/render/longImage.ts` 的 `LONG_IMAGE_MODE` 逐字一致。**
 const CAPTURE_JOB_MODE: &str = "image";
-
-/// 渲染窗口标题（窗口是隐藏的，这里给应用名只是不让任务管理器显示 "print"）。
-/// Rust 侧没有 i18n 文件，这是产品名而非可译文案。
-const CAPTURE_WINDOW_TITLE: &str = "MDNaonao";
 
 /// PNG 魔数，落盘前自检用。
 const PNG_MAGIC: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
@@ -258,25 +251,24 @@ pub async fn capture_long_image(
         image_width: width,
     };
 
-    let ready_rx = arm_render_ready(&app);
-    if let Err(err) = open_capture_window(&app, &job).await {
-        close_capture_window(&app);
+    // 窗口宽度就是版式宽度：它决定 CSS 视口宽度，媒体查询与 Mermaid 的版面测量
+    // 都吃这个值。高度随便给（长图不分页，整页高度由 getLayoutMetrics 给出）。
+    if let Err(err) = prepare_render_window(
+        &app,
+        &job,
+        f64::from(width),
+        CAPTURE_WINDOW_HEIGHT,
+        CAPTURE_READY_TIMEOUT_SECS,
+    )
+    .await
+    {
+        close_render_window(&app);
         return Err(err);
-    }
-    if await_render_ready(ready_rx).await {
-        tracing::info!("长图渲染窗口已就绪（PRINT_READY）");
-    } else {
-        tracing::warn!(
-            timeout_secs = CAPTURE_READY_TIMEOUT_SECS,
-            label = PRINT_WINDOW_LABEL,
-            "未等到 PRINT_READY，按当前页面状态继续；\
-             常见原因：渲染卡住，或 capabilities 未覆盖渲染窗口 label（emit 被 ACL 拒绝）"
-        );
     }
 
     let outcome = capture_document(&app, &options, width, scale).await;
     // 无论成败都关：僵尸渲染窗口会一直占着一个 WebView2 进程
-    close_capture_window(&app);
+    close_render_window(&app);
 
     let mut result = outcome?;
     result.elapsed_ms = started.elapsed().as_millis() as u64;
@@ -402,96 +394,8 @@ async fn capture_document(
 }
 
 // ---------------------------------------------------------------------------
-// 渲染窗口生命周期（与 export.rs 同一扇窗、同一套契约）
+// 渲染窗口生命周期见 crate::print_window（与 export.rs 共用同一扇窗、同一套契约）
 // ---------------------------------------------------------------------------
-
-/// 组装注入脚本。`Object.freeze` 只是表明「这是只读输入」，防不住恶意页面，
-/// 但这扇窗里跑的就是我们自己的前端，要防的是无意中被改写。
-fn build_capture_job_script(job: &CaptureJob<'_>) -> AppResult<String> {
-    let json = serde_json::to_string(job)?;
-    Ok(format!(
-        "window.{PRINT_JOB_GLOBAL} = Object.freeze({json});"
-    ))
-}
-
-/// 关掉渲染窗口；返回「原本是否存在一扇」。幂等，可以随便多调。
-fn close_capture_window(app: &AppHandle) -> bool {
-    use tauri::Manager;
-
-    let Some(window) = app.get_webview_window(PRINT_WINDOW_LABEL) else {
-        return false;
-    };
-    if let Err(err) = window.close() {
-        tracing::warn!(%err, "关闭长图渲染窗口失败（可能已被销毁）");
-    }
-    true
-}
-
-/// 建一扇隐藏的渲染窗口并加载应用自身页面。
-///
-/// `inner_size` 的宽度就是版式宽度：它决定 CSS 视口宽度，媒体查询与
-/// Mermaid 的版面测量都吃这个值。高度随便给（长图不分页）。
-async fn open_capture_window(app: &AppHandle, job: &CaptureJob<'_>) -> AppResult<()> {
-    use tauri::{WebviewUrl, WebviewWindowBuilder};
-
-    // 上一次的残留（典型来源：打印对话框还没到 linger 时限）必须先清掉，
-    // 否则同 label 建窗会直接失败。
-    if close_capture_window(app) {
-        tokio::time::sleep(Duration::from_millis(WINDOW_RECYCLE_MS)).await;
-    }
-
-    let script = build_capture_job_script(job)?;
-    WebviewWindowBuilder::new(
-        app,
-        PRINT_WINDOW_LABEL,
-        WebviewUrl::App("index.html".into()),
-    )
-    .title(CAPTURE_WINDOW_TITLE)
-    .inner_size(f64::from(job.image_width), CAPTURE_WINDOW_HEIGHT)
-    .visible(false)
-    .focused(false)
-    .skip_taskbar(true)
-    .initialization_script(script)
-    .build()?;
-
-    tracing::info!(
-        label = PRINT_WINDOW_LABEL,
-        source = job.source,
-        image_width = job.image_width,
-        "长图渲染窗口已创建（隐藏）"
-    );
-    Ok(())
-}
-
-/// 先挂 PRINT_READY 监听，返回接收端。
-///
-/// **必须在建窗口之前调用**：前端可能在窗口 build 返回之前就渲染完并 emit，
-/// 而 Tauri 不重放事件，晚挂一步就等成超时。
-fn arm_render_ready(app: &AppHandle) -> std::sync::mpsc::Receiver<()> {
-    use std::sync::mpsc;
-
-    use tauri::Listener;
-
-    let (tx, rx) = mpsc::channel::<()>();
-    app.once(PRINT_READY_EVENT, move |_event| {
-        let _ = tx.send(());
-    });
-    rx
-}
-
-/// 等 PRINT_READY。超时/通道断开返回 false，由调用方决定「照常截图 + warn」。
-async fn await_render_ready(rx: std::sync::mpsc::Receiver<()>) -> bool {
-    let timeout = Duration::from_secs(CAPTURE_READY_TIMEOUT_SECS);
-    // 回调在主线程触发，这里必须在阻塞线程上等，否则会把主线程堵死
-    match tauri::async_runtime::spawn_blocking(move || rx.recv_timeout(timeout)).await {
-        Ok(Ok(())) => true,
-        Ok(Err(_)) => false,
-        Err(err) => {
-            tracing::warn!(%err, "等待 PRINT_READY 的任务失败");
-            false
-        }
-    }
-}
 
 // ---------------------------------------------------------------------------
 // CDP 调用
@@ -710,13 +614,10 @@ fn png_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
     Some((width, height))
 }
 
-// ---------------------------------------------------------------------------
-// base64 解码（CDP 返回体）
-// ---------------------------------------------------------------------------
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::print_window::build_job_script;
 
     /// 未超上限时不分段。
     #[test]
@@ -803,7 +704,7 @@ mod tests {
             mode: CAPTURE_JOB_MODE,
             image_width: WECHAT_IMAGE_WIDTH_PX,
         };
-        let script = build_capture_job_script(&job).expect("序列化不应失败");
+        let script = build_job_script(&job).expect("序列化不应失败");
         assert!(script.starts_with("window.__MDNAONAO_PRINT_JOB__ = Object.freeze({"));
         assert!(script.contains(r#""mode":"image""#));
         assert!(script.contains(r#""imageWidth":720"#));
@@ -907,16 +808,6 @@ mod tests {
         assert!(err.to_string().contains("PNG"));
     }
 
-    /// base64：三种余数长度 + 中文多字节都要正确还原。
-    #[test]
-    fn decodes_base64_payloads() {
-        assert_eq!(decode_base64("").expect("空串合法"), Vec::<u8>::new());
-        assert_eq!(decode_base64("TWFu").expect("无填充"), b"Man".to_vec());
-        assert_eq!(decode_base64("TWE=").expect("一个填充"), b"Ma".to_vec());
-        assert_eq!(decode_base64("TQ==").expect("两个填充"), b"M".to_vec());
-        assert_eq!(decode_base64("TWFu\n").expect("含换行"), b"Man".to_vec());
-    }
-
     /// PNG 魔数经 base64 往返后仍能被 png_dimensions 认出（解码链路自检）。
     #[test]
     fn decodes_png_magic() {
@@ -924,12 +815,5 @@ mod tests {
             decode_base64("iVBORw0KGgo=").expect("PNG 魔数"),
             PNG_MAGIC.to_vec()
         );
-    }
-
-    /// 非法字符必须报错而不是静默产出一张坏图。
-    #[test]
-    fn rejects_invalid_base64() {
-        let err = decode_base64("TW@u").expect_err("非法字符应报错");
-        assert!(err.contains("非法"));
     }
 }

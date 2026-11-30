@@ -813,7 +813,5 @@ export const zhCN = {
   },
 } as const;
 
-export type Messages = typeof zhCN;
-
 /** V1 单语言：直接导出当前语言包，后续接入多语言时替换为 hook */
 export const t = zhCN;

@@ -110,13 +110,6 @@ export type ReadingWidth = "fluid" | "medium" | "wide";
 /** 单文件（图片 base64 内联）/ HTML + 资源目录（xxx_files/） */
 export type ExportHtmlMode = "single-file" | "with-assets";
 
-/** 导出 HTML 的 UI 侧状态；调用时拆成 export_html(payload, output, mode, overwrite) 四个参数 */
-export interface ExportHtmlOptions {
-  /** 目标 .html 路径 */
-  output: string;
-  mode: ExportHtmlMode;
-}
-
 /**
  * HTML 导出结果（对应 Rust `export_html::HtmlExportResult`）。
  * 继承 ExportResult 的前三个字段，其中 `route` 恒为 null（那是 PDF 的概念）。
@@ -148,13 +141,13 @@ export interface ExportPdfOptions {
 }
 
 /**
- * PDF 实际走通的路线，写进日志与 M0-① 验证报告（对应 Rust `export::PdfRoute`）。
+ * PDF 实际走通的路线，写进日志与验证报告（对应 Rust `export::PdfRoute`）。
  *
- * `cdp-webview2` 是当前的兜底 A：走 WebView2 自带的 CallDevToolsProtocolMethod 调
- * `Page.printToPDF`，零新增依赖。`cdp-edge`（驱动外部 msedge.exe）与 `edge-cli`
- * 尚未接通，保留在联合类型里是因为 Rust 的 wire 值已存在，前端不能假装它不会出现。
+ * `cdp-webview2` 是兜底 A：走 WebView2 自带的 CallDevToolsProtocolMethod 调
+ * `Page.printToPDF`，零新增依赖。（`cdp-edge` / `edge-cli` 两条未实装路线的
+ * 占位已随止血清理从 Rust 侧删除，wire 值不会再出现。）
  */
-export type PdfRoute = "print-to-pdf" | "cdp-webview2" | "cdp-edge" | "edge-cli";
+export type PdfRoute = "print-to-pdf" | "cdp-webview2";
 
 /** 导出结果，用于 toast 的「打开所在文件夹」（对应 Rust `export::ExportResult`） */
 export interface ExportResult {
@@ -163,6 +156,29 @@ export interface ExportResult {
   route: PdfRoute | null;
   elapsedMs: number;
 }
+
+/* ── 各卡结局（导出 / 分享 / 导入 Obsidian，三卡同形） ─────────── */
+
+/**
+ * 一次导出 / 分享 / 导入 Obsidian 的结局。此前是四份近同构副本——ExportDialog 的
+ * ExportOutcome、ShareDialog 的 ShareOutcome、ObsidianImportDialog 的
+ * ObsidianImportOutcome 与 App 的 OutputOutcome——三张卡的结局本就同构，收敛成
+ * 一个类型后结果 toast 只需写一份实现（App 的 pushOutcomeToast，复用同一个
+ * ExportToast），不必为每张卡再造一套提示条。
+ *
+ * 三个成员 = 四份原类型去重后的并集，判别字段 ok / output / message 的名字与语义
+ * 一份未改，各调用点的构造与消费都保持原样：
+ *   - 导出成功只回传产物路径（toast 的「打开文件 / 打开所在文件夹」要用），
+ *     一句话由 App 按产物名生成，故 message 可缺；
+ *   - 分享 / 导入成功必带面向用户的一句话（「已复制…」），复制类动作没有产物，
+ *     故 output 可缺（导入的 output 是笔记在 Vault 里的绝对路径，供 toast 的
+ *     「打开文件 / 打开所在文件夹」使用）；
+ *   - 失败只回传面向用户的原因。
+ */
+export type Outcome =
+  | { readonly ok: true; readonly output: string; readonly message?: string }
+  | { readonly ok: true; readonly message: string; readonly output?: string }
+  | { readonly ok: false; readonly message: string };
 
 /* ── Obsidian 导入（FR-09，M3） ─────────────────────────────── */
 
@@ -256,15 +272,6 @@ export interface HeadlessResult {
   elapsedMs: number;
 }
 
-/* ── 默认程序检测（F2 首启引导） ─────────────────────────────── */
-
-/** 对应 Rust `shell_integ::DefaultAppStatus`（红线 2：UserChoice 只读） */
-export interface DefaultAppStatus {
-  /** UserChoice 中记录的 ProgID，读不到为 null */
-  currentProgid: string | null;
-  /** 当前默认程序是否已是本应用 */
-  isSelf: boolean;
-}
 
 /* ── 设置（DG 7.3 settings.json） ───────────────────────────── */
 
@@ -376,18 +383,4 @@ export interface DirChildren {
   truncated: boolean;
 }
 
-/* ── 状态反馈（DG 6.6） ─────────────────────────────────────── */
 
-export type ToastKind = "info" | "success" | "warn" | "danger";
-
-export interface ToastAction {
-  labelKey: string;
-  actionId: string;
-}
-
-export interface Toast {
-  id: string;
-  kind: ToastKind;
-  message: string;
-  actions?: ToastAction[];
-}

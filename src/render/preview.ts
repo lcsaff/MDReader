@@ -50,6 +50,12 @@ import type VditorType from "vditor";
 
 import { t } from "../i18n/zh-CN";
 import { emitPrintReady, toAssetUrl } from "../services/ipc";
+import { nextFrame } from "../utils/dom";
+import { CODE_BLOCK_MARKER } from "../utils/renderPost";
+import {
+  createRenderStage,
+  type RenderStageOptions,
+} from "../utils/renderStage";
 import type {
   DocumentStats,
   FileEncoding,
@@ -197,8 +203,6 @@ const LARGE_DOC_SCROLL_THROTTLE_MS = 500;
 const DIAGRAM_RESWEEP_MS = [2000, 5000];
 /** 无标题文本时的兜底 id 前缀 */
 const HEADING_ID_FALLBACK = "heading-";
-/** 代码块增强后包裹层的标记类，用于幂等判断 */
-const CODE_WRAP_MARKER = "data-code-block";
 /**
  * 离屏舞台取不到真实容器宽度时的兜底宽度（阅读区尚未布局完成的极端时序）。
  * 只影响 Mermaid 首次测量，搬进真实容器后 SVG 自身的 max-width:100% 会重新贴合。
@@ -531,15 +535,6 @@ function buildMathOptions() {
  */
 export function purifyHtml(html: string): string {
   return DOMPurify.sanitize(html, PURIFY_CONFIG);
-}
-
-/**
- * 对已经渲染出来的 DOM 再过滤一遍。
- * 就地替换 innerHTML，保持容器引用不变（file watch 重渲染需要原位替换）。
- * 注意：本函数会抹掉 KaTeX/Mermaid 的内联样式，只适用于「尚未跑图表/公式渲染器」的阶段。
- */
-export function purifyInPlace(container: HTMLElement): void {
-  container.innerHTML = purifyHtml(container.innerHTML);
 }
 
 /**
@@ -1272,8 +1267,8 @@ const LINK_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
  * 它只要在阅读区委托 mouseover/mouseout，读 `[data-link-href]` / `[data-link-path]` 即可，
  * 不必再把 href 解析规则抄一遍（那就是第二份真相）。
  *
- * 刻意**不**判断"是不是 .md"：支持的扩展名清单是 App 层的 SUPPORTED_EXTENSIONS，
- * 本文件不复制它，只如实给出「这是本地路径 + 解析后的绝对路径」。
+ * 刻意**不**判断"是不是 .md"：支持的扩展名清单是 ipc 层（services/ipc.ts）的
+ * SUPPORTED_EXTENSIONS，本文件不复制它，只如实给出「这是本地路径 + 解析后的绝对路径」。
  * 标题锚点 `a.vditor-anchor` 跳过：它是 UI 而非正文链接，状态栏显示 `#id` 只会闪。
  */
 function annotateLinks(container: HTMLElement, baseDir: string | null): void {
@@ -1502,12 +1497,12 @@ function enhanceCodeBlocks(
       continue;
     }
     const pre = code.parentElement;
-    if (pre === null || pre.parentElement?.hasAttribute(CODE_WRAP_MARKER) === true) {
+    if (pre === null || pre.parentElement?.hasAttribute(CODE_BLOCK_MARKER) === true) {
       continue;
     }
 
     const wrapper = document.createElement("div");
-    wrapper.setAttribute(CODE_WRAP_MARKER, "true");
+    wrapper.setAttribute(CODE_BLOCK_MARKER, "true");
     wrapper.className = "group relative";
     pre.replaceWith(wrapper);
     wrapper.appendChild(pre);
@@ -1793,14 +1788,6 @@ function delay(ms: number, timers: Set<number>): Promise<void> {
   });
 }
 
-function nextFrame(): Promise<void> {
-  return new Promise((resolve) => {
-    window.requestAnimationFrame(() => {
-      resolve();
-    });
-  });
-}
-
 /**
  * 三个渲染器是否都落地。
  *
@@ -1887,7 +1874,7 @@ const CJK_RE =
 const WESTERN_WORD_RE = /[A-Za-z0-9_]+(?:['’-][A-Za-z0-9_]+)*/g;
 
 /** 字数：中文按字符计、英文按词计（DG 5.2） */
-export function countWords(text: string): number {
+function countWords(text: string): number {
   const cjk = text.match(CJK_RE)?.length ?? 0;
   const western = text.replace(CJK_RE, " ").match(WESTERN_WORD_RE)?.length ?? 0;
   return cjk + western;
@@ -1916,62 +1903,29 @@ function countBodyWords(host: HTMLElement): number {
 
 /* ── 10. 离屏舞台（2.1 双缓冲） ─────────────────────────────── */
 
-interface RenderStage {
-  /** 镜像真实容器的离屏节点：整条管线都在它里面跑 */
-  readonly host: HTMLDivElement;
-  readonly dispose: () => void;
-}
+/* 骨架收敛在 utils/renderStage.ts；本链的特色是「镜像真实容器」，见下。 */
 
 /**
- * 建一个「与真实容器同宽同类同变量」的离屏舞台。
- *
- * 三个约束缺一不可：
- *   1. **必须挂到 document 上**——脱离文档树的节点没有布局，Mermaid 的 getBBox()
- *      与 KaTeX 的宽度测量会全部拿到 0，图表会缩成一团。
- *   2. **只能用 visibility:hidden，不能用 display:none**——后者同样没有布局盒。
- *   3. 宽度必须等于真实容器的内容宽度，否则表格列宽、代码块折行、Mermaid 版面
- *      都会按错误宽度算一遍，搬进去以后再抖一次，等于白做双缓冲。
- * height:0 + overflow:hidden 则保证它不参与页面滚动、不撑出任何滚动条。
+ * 为真实容器构造「同宽同类同变量」的舞台参数（三条约束见 utils/renderStage 的 doc）。
+ * 类名 / data-* / inline style 一并镜像：排版变量（--md-reading-font / --md-zoom）
+ * 由 App 以 inline style 注入真实容器，离屏节点不是它的后代，拿不到继承值，
+ * 只能整段搬过来；主题与折行偏好（data-*）不镜像，离屏测量就会按错误偏好算版面。
  */
-function createRenderStage(container: HTMLDivElement): RenderStage {
-  const stage = document.createElement("div");
-  stage.setAttribute("data-render-stage", "true");
-  stage.setAttribute("aria-hidden", "true");
-  const width = container.clientWidth > 0 ? container.clientWidth : STAGE_FALLBACK_WIDTH;
-  stage.style.cssText = [
-    "position:absolute",
-    "left:0",
-    "top:0",
-    `width:${width}px`,
-    "height:0",
-    "overflow:hidden",
-    "visibility:hidden",
-    "pointer-events:none",
-    "z-index:-1",
-  ].join(";");
-
-  const host = document.createElement("div");
-  host.className = container.className;
-  // 排版变量（--md-reading-font / --md-zoom）由 App 以 inline style 注入真实容器，
-  // 离屏节点不是它的后代，拿不到继承值，只能整段搬过来
-  const inlineStyle = container.getAttribute("style");
-  if (inlineStyle !== null) {
-    host.setAttribute("style", inlineStyle);
-  }
+function mirrorStageOptions(container: HTMLDivElement): RenderStageOptions {
+  const hostAttrs: Record<string, string> = {};
   for (const name of STAGE_MIRRORED_ATTRS) {
     const value = container.getAttribute(name);
     if (value !== null) {
-      host.setAttribute(name, value);
+      hostAttrs[name] = value;
     }
   }
-
-  stage.appendChild(host);
-  document.body.appendChild(stage);
   return {
-    host,
-    dispose: () => {
-      stage.remove();
-    },
+    marker: "render",
+    // 0 宽容器（初始化瞬间）给一个不至于让响应式样式走窄屏分支的回退宽度
+    width: container.clientWidth > 0 ? container.clientWidth : STAGE_FALLBACK_WIDTH,
+    hostClassName: container.className,
+    hostAttrs,
+    hostStyleText: container.getAttribute("style") ?? undefined,
   };
 }
 
@@ -1993,7 +1947,7 @@ export async function renderMarkdown(options: RenderOptions): Promise<RenderResu
   const timers = new Set<number>();
   let disposeHeadingTracking: () => void = () => undefined;
 
-  const stage = createRenderStage(container);
+  const stage = createRenderStage(mirrorStageOptions(container));
   const host = stage.host;
 
   const dispose = (): void => {

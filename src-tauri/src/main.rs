@@ -82,9 +82,7 @@ fn main() {
             mdnaonao_lib::obsidian::list_vaults,
             mdnaonao_lib::obsidian::import_to_vault,
             mdnaonao_lib::obsidian::open_in_obsidian,
-            // shell_integ（只读检测 + 额外右键动词）
-            mdnaonao_lib::shell_integ::query_default_app,
-            mdnaonao_lib::shell_integ::open_default_apps_settings,
+            // shell_integ（浏览器打开 / 打开方式）
             // 「在浏览器中打开」两步：先取临时落点，导出后再交系统默认程序打开。
             // open_in_browser 自带 .html/.htm 扩展名白名单——那是这条链路上唯一的检查
             // （自家 command 不走 ACL，opener 的 Rust 自由函数也绕开插件 scope）。
@@ -98,8 +96,6 @@ fn main() {
             // 只是 UI 缓存不是凭据，原样执行就等于「以本应用身份运行任意程序」。
             mdnaonao_lib::shell_integ::list_editors,
             mdnaonao_lib::shell_integ::open_in_editor,
-            mdnaonao_lib::shell_integ::register_extra_verbs,
-            mdnaonao_lib::shell_integ::unregister_extra_verbs,
             // cmdline：前端挂载后取走冷启动待打开的文件（双击 .md / 命令行传参）
             mdnaonao_lib::cmdline::take_pending_open,
             // 无 UI 动作（--action）的作业描述：隐藏渲染窗口挂载后据此知道该渲染哪一篇。

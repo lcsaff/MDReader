@@ -32,6 +32,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{AppError, AppResult};
 use crate::export_html::resolve_asset_path;
+use crate::util::fs::{fence_marker, to_absolute, write_atomic_with_suffix};
+use crate::util::run_blocking;
 
 /// Obsidian 全局配置文件所在目录（相对 `%APPDATA%`）。
 pub const OBSIDIAN_CONFIG_DIR: &str = "obsidian";
@@ -112,12 +114,7 @@ pub struct ImportOutcome {
 /// 真正的异常（`%APPDATA%` 缺失、JSON 损坏、读取无权限）才报错，且带上路径便于排查。
 #[tauri::command]
 pub async fn list_vaults() -> AppResult<Vec<Vault>> {
-    tauri::async_runtime::spawn_blocking(load_vaults)
-        .await
-        .map_err(|err| {
-            tracing::error!(%err, "枚举 Vault 任务失败");
-            AppError::native(format!("枚举 Vault 任务失败：{err}"))
-        })?
+    run_blocking("枚举 Vault 任务失败", load_vaults).await?
 }
 
 /// 导入当前文档到指定 Vault（FR-09）。
@@ -128,12 +125,7 @@ pub async fn list_vaults() -> AppResult<Vec<Vault>> {
 /// 整个流程是同步 IO（读文本 + 拷图，可能几十 MB），丢到阻塞线程池执行。
 #[tauri::command]
 pub async fn import_to_vault(request: ImportRequest) -> AppResult<ImportOutcome> {
-    tauri::async_runtime::spawn_blocking(move || run_import(&request))
-        .await
-        .map_err(|err| {
-            tracing::error!(%err, "导入 Vault 任务失败");
-            AppError::native(format!("导入 Vault 任务失败：{err}"))
-        })?
+    run_blocking("导入 Vault 任务失败", move || run_import(&request)).await?
 }
 
 /// 唤起 Obsidian 定位到刚导入的文件。
@@ -151,15 +143,14 @@ pub async fn open_in_obsidian(uri: String) -> AppResult<()> {
         )));
     }
 
-    tauri::async_runtime::spawn_blocking(move || {
+    run_blocking("唤起 Obsidian 任务失败", move || {
         // 用 opener 插件而不是自写 ShellExecute：转义与 UAC 的坑插件已经趟过（Cargo.toml 注释）
         tauri_plugin_opener::open_url(&uri, None::<&str>).map_err(|err| {
             tracing::warn!(%err, %uri, "唤起 Obsidian 失败");
             AppError::native(format!("唤起 Obsidian 失败：{err}"))
         })
     })
-    .await
-    .map_err(|err| AppError::native(format!("唤起 Obsidian 任务失败：{err}")))?
+    .await?
 }
 
 // ---------------------------------------------------------------------------
@@ -373,7 +364,7 @@ fn import_into(vault: &Vault, request: &ImportRequest) -> AppResult<ImportOutcom
         // 字段名刻意不叫 target：`target` 在 tracing 宏里是保留的特殊参数
         tracing::warn!(note = %target.display(), "按用户选择覆盖 Vault 内的同名笔记");
     }
-    write_atomic(&target, rewritten.as_bytes())?;
+    write_atomic_with_suffix(&target, rewritten.as_bytes(), ".mdnaonao-tmp")?;
 
     let relative = vault_relative_display(&note_dir_rel, &final_name);
     let uri = build_open_uri(&vault.name, &relative);
@@ -686,18 +677,6 @@ fn scan_asset_refs(text: &str) -> Vec<AssetRef> {
         offset += raw_line.len();
     }
     refs
-}
-
-/// 围栏起止标记：行首最多 3 个空格 + 至少 3 个连续的 ``` 或 ~~~。
-fn fence_marker(line: &str) -> Option<(char, usize)> {
-    let indent = line.len() - line.trim_start_matches(' ').len();
-    if indent > 3 {
-        return None;
-    }
-    let rest = &line[indent..];
-    let marker = rest.chars().next().filter(|ch| *ch == '`' || *ch == '~')?;
-    let width = rest.chars().take_while(|ch| *ch == marker).count();
-    (width >= 3).then_some((marker, width))
 }
 
 fn scan_line(line: &str, base: usize, out: &mut Vec<AssetRef>) {
@@ -1279,6 +1258,8 @@ fn encode_uri_component(raw: &str) -> String {
 }
 
 /// 归一化成可比较的键：正斜杠统一成反斜杠、消化 `.` 与 `..`、大小写归一（Windows 语义）。
+/// 与 [`crate::util::fs::normalize_win_path`] 的差异：多做 dot 段消化与 UNC `\\` 前缀
+/// 保留（附件引用的相对路径解析后要能与绝对路径对上），故保留本变体。
 fn normalize_key(path: &Path) -> String {
     let joined = path_components(path).join("\\").to_lowercase();
     if is_unc(path) {
@@ -1291,31 +1272,6 @@ fn normalize_key(path: &Path) -> String {
 /// 两个路径是否指向同一个文件（按 Windows 语义归一化后比较）。
 fn same_file(left: &Path, right: &Path) -> bool {
     normalize_key(left) == normalize_key(right)
-}
-
-/// 相对路径按当前工作目录补全；不做 `canonicalize`——它会返回 `\\?\C:\…`
-/// 这种前缀，explorer 与前端展示都不认（与 `files.rs` / `export_html.rs` 同一约定）。
-fn to_absolute(path: &Path) -> PathBuf {
-    if path.is_absolute() {
-        return path.to_path_buf();
-    }
-    std::env::current_dir()
-        .map(|cwd| cwd.join(path))
-        .unwrap_or_else(|_| path.to_path_buf())
-}
-
-/// 先写 `<目标>.tmp` 再 rename，避免中途失败在用户 Vault 里留下半截笔记。
-fn write_atomic(target: &Path, bytes: &[u8]) -> AppResult<()> {
-    let mut tmp = target.as_os_str().to_os_string();
-    tmp.push(".mdnaonao-tmp");
-    let tmp = PathBuf::from(tmp);
-
-    std::fs::write(&tmp, bytes)?;
-    if let Err(err) = std::fs::rename(&tmp, target) {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(AppError::Io(err));
-    }
-    Ok(())
 }
 
 // ---------------------------------------------------------------------------

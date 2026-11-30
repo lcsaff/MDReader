@@ -42,11 +42,11 @@ import {
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
-  type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
 
 import { t } from "../i18n/zh-CN";
+import { Glyph } from "./ui";
 
 /* ── 数据模型（UI 契约；具体条目见 contextMenuItems.ts） ────────── */
 
@@ -211,31 +211,7 @@ function placeBesideRect(
   };
 }
 
-/* ── 图标：内联手绘，不引依赖（与 App.tsx 同一套画法：24 视窗 / stroke 1.5 / currentColor） ── */
-
-function Glyph({
-  size,
-  children,
-}: {
-  readonly size: number;
-  readonly children: ReactNode;
-}) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.5}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      {children}
-    </svg>
-  );
-}
+/* ── 图标：内联手绘，不引依赖（骨架 Glyph 收敛在 ./ui，24 视窗 / stroke 1.5 / currentColor） ── */
 
 /** 前置图标 16px；子菜单箭头与对勾复用同一套画法 */
 function MenuIcon({ name }: { readonly name: MenuIconName }) {

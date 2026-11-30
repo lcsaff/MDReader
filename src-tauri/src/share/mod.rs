@@ -40,6 +40,8 @@ use tauri::AppHandle;
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
 use crate::error::{AppError, AppResult};
+use crate::util::b64::encode_base64;
+use crate::util::run_blocking;
 
 /* ── 体积闸门（技术值，不是产品参数） ─────────────────────────── */
 
@@ -153,9 +155,10 @@ pub struct FileClipboardResult {
 pub async fn copy_rich_text(app: AppHandle, payload: RichTextPayload) -> AppResult<RichTextResult> {
     // 读图 + base64 是同步 IO，可能是几 MB 量级；剪贴板写入在 Windows 上还要
     // 抢 OpenClipboard。整体丢进阻塞线程池，别占着 async 执行器不放。
-    tauri::async_runtime::spawn_blocking(move || write_rich_text(&app, payload))
-        .await
-        .map_err(|error| AppError::native(format!("copy_rich_text 线程池调度失败：{error}")))?
+    run_blocking("copy_rich_text 线程池调度失败", move || {
+        write_rich_text(&app, payload)
+    })
+    .await?
 }
 
 fn write_rich_text(app: &AppHandle, payload: RichTextPayload) -> AppResult<RichTextResult> {
@@ -209,11 +212,10 @@ fn write_rich_text(app: &AppHandle, payload: RichTextPayload) -> AppResult<RichT
 /// 且额外白送「粘贴到资源管理器 = 拷贝文件」这一个行为。
 #[tauri::command]
 pub async fn copy_file_to_clipboard(paths: Vec<PathBuf>) -> AppResult<FileClipboardResult> {
-    tauri::async_runtime::spawn_blocking(move || write_files(&paths))
-        .await
-        .map_err(|error| {
-            AppError::native(format!("copy_file_to_clipboard 线程池调度失败：{error}"))
-        })?
+    run_blocking("copy_file_to_clipboard 线程池调度失败", move || {
+        write_files(&paths)
+    })
+    .await?
 }
 
 fn write_files(paths: &[PathBuf]) -> AppResult<FileClipboardResult> {
@@ -268,7 +270,7 @@ fn inline_assets(html: &str, assets: &[RichTextAsset]) -> InlineOutcome {
         match read_inlineable(&asset.path, budget) {
             Ok((bytes, mime)) => {
                 budget = budget.saturating_sub(bytes.len() as u64);
-                let uri = format!("data:{};base64,{}", mime, base64_encode(&bytes));
+                let uri = format!("data:{};base64,{}", mime, encode_base64(&bytes));
                 out = out.replace(&asset.token, &uri);
                 inlined += 1;
             }
@@ -329,35 +331,6 @@ fn mime_for_path(path: &Path) -> &'static str {
         "ico" => "image/x-icon",
         _ => "application/octet-stream",
     }
-}
-
-/// 标准 base64（RFC 4648，带 `=` 补位）。
-///
-/// 自己写而不是引 `base64` crate：新增运行时依赖需要先向人类申请（红线 12）。
-/// `export_html.rs` 里有一份同名同义的实现，两处刻意不互相 `pub use`——
-/// 让 share 模块保持零跨模块耦合，将来任一侧改体积策略都不会波及另一侧。
-fn base64_encode(bytes: &[u8]) -> String {
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let b0 = chunk[0] as u32;
-        let b1 = *chunk.get(1).unwrap_or(&0) as u32;
-        let b2 = *chunk.get(2).unwrap_or(&0) as u32;
-        let triple = (b0 << 16) | (b1 << 8) | b2;
-        out.push(ALPHABET[(triple >> 18) as usize & 0x3f] as char);
-        out.push(ALPHABET[(triple >> 12) as usize & 0x3f] as char);
-        if chunk.len() > 1 {
-            out.push(ALPHABET[(triple >> 6) as usize & 0x3f] as char);
-        } else {
-            out.push('=');
-        }
-        if chunk.len() > 2 {
-            out.push(ALPHABET[triple as usize & 0x3f] as char);
-        } else {
-            out.push('=');
-        }
-    }
-    out
 }
 
 /* ── CF_HDROP（Win32 剪贴板文件列表） ───────────────────────── */
@@ -559,20 +532,6 @@ mod hdrop {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /* ── base64（与 export_html.rs 同一组 RFC 4648 向量对拍） ── */
-
-    #[test]
-    fn encodes_base64_per_rfc4648() {
-        assert_eq!(base64_encode(b""), "");
-        assert_eq!(base64_encode(b"f"), "Zg==");
-        assert_eq!(base64_encode(b"fo"), "Zm8=");
-        assert_eq!(base64_encode(b"foo"), "Zm9v");
-        assert_eq!(base64_encode(b"foob"), "Zm9vYg==");
-        assert_eq!(base64_encode(b"fooba"), "Zm9vYmE=");
-        assert_eq!(base64_encode(b"foobar"), "Zm9vYmFy");
-        assert_eq!(base64_encode(&[0xff, 0xfe, 0xfd]), "//79");
-    }
 
     /* ── MIME ── */
 

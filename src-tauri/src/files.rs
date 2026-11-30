@@ -20,6 +20,8 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::error::{AppError, AppResult};
+use crate::util::fs::{fence_marker, to_absolute};
+use crate::util::run_blocking;
 
 /// 最近列表上限（DG 5.3）。
 pub const RECENT_LIMIT: usize = 200;
@@ -292,12 +294,7 @@ pub async fn set_scroll_anchor(path: String, anchor: Option<ScrollAnchor>) -> Ap
 #[tauri::command]
 pub async fn probe_paths(paths: Vec<String>) -> AppResult<Vec<String>> {
     let total = paths.len();
-    let missing = tauri::async_runtime::spawn_blocking(move || missing_paths(paths))
-        .await
-        .map_err(|err| {
-            tracing::error!(%err, "批量探测路径的任务失败");
-            AppError::native(format!("批量探测路径失败：{err}"))
-        })?;
+    let missing = run_blocking("批量探测路径失败", move || missing_paths(paths)).await?;
 
     tracing::debug!(total, missing = missing.len(), "批量探测路径完成");
     Ok(missing)
@@ -667,6 +664,8 @@ fn upsert_entry(entries: &mut Vec<RecentEntry>, incoming: RecentEntry) {
 }
 
 /// 路径归一化比较键：Windows 大小写不敏感，且 `/` 与 `\` 等价。
+/// 与 [`crate::util::fs::normalize_win_path`] 的差异：额外裁掉尾部 `\`
+/// （`D:\a\` 与 `D:\a` 在最近列表里必须是同一条），故保留本变体。
 fn path_key(path: &str) -> String {
     path.replace('/', "\\")
         .trim_end_matches('\\')
@@ -699,17 +698,6 @@ fn missing_paths(paths: Vec<String>) -> Vec<String> {
         .into_iter()
         .filter(|path| path.trim().is_empty() || !to_absolute(Path::new(path)).exists())
         .collect()
-}
-
-/// 相对路径按当前工作目录补全；不做 `canonicalize`——它会返回 `\\?\C:\…`
-/// 这种 UNC 前缀，explorer 与前端展示都不认。
-pub(crate) fn to_absolute(path: &Path) -> PathBuf {
-    if path.is_absolute() {
-        return path.to_path_buf();
-    }
-    std::env::current_dir()
-        .map(|cwd| cwd.join(path))
-        .unwrap_or_else(|_| path.to_path_buf())
 }
 
 /// 行数：末尾换行不额外计一行（与编辑器口径一致）。
@@ -818,20 +806,6 @@ fn strip_frontmatter(content: &str) -> &str {
 
 fn trim_line(line: &str) -> &str {
     line.trim_end_matches(['\n', '\r']).trim_end()
-}
-
-/// 围栏代码块起止标记：行首最多 3 个空格 + 连续 ≥3 个 `` ` `` 或 `~`。
-fn fence_marker(line: &str) -> Option<(char, usize)> {
-    let body = line.trim_start_matches(' ');
-    if line.len() - body.len() > 3 {
-        return None;
-    }
-    let marker = body.chars().next()?;
-    if marker != '`' && marker != '~' {
-        return None;
-    }
-    let width = body.chars().take_while(|ch| *ch == marker).count();
-    (width >= 3).then_some((marker, width))
 }
 
 /// ATX 一级标题：行首最多 3 个空格 + 单个 `#` + 空白 + 文本，末尾可带闭合 `#`。

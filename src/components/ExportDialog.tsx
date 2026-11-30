@@ -23,7 +23,7 @@
  * 不写内联中文文案（注释除外），全部取自 i18n/zh-CN.ts 的 exportDialog 组。
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { t } from "../i18n/zh-CN";
 import { buildHtmlExport } from "../render/htmlExport";
@@ -40,9 +40,11 @@ import {
 } from "../services/ipc";
 import { describeError, useFileSessionStore } from "../stores/fileSession";
 import { useSettingsStore } from "../stores/settings";
-import type { ExportHtmlMode } from "../types";
+import type { ExportHtmlMode, Outcome } from "../types";
+import { parentDirOf } from "../utils/path";
+import { Glyph, MicroSpinner, OptionRow, SLOW_HINT_MS } from "./ui";
 
-/* ── 对外契约（App.tsx 与 contextMenuItems.ts 都按这三个类型接线） ── */
+/* ── 对外契约（App.tsx 与 contextMenuItems.ts 都按这些类型接线） ── */
 
 /** 本批次可用的两种导出格式；长图 PNG 属 M3（capture.rs 未实现），刻意不在此枚举内 */
 export type ExportKind = "html" | "pdf";
@@ -54,10 +56,8 @@ export interface ExportRequest {
   readonly sourcePath: string;
 }
 
-/** 导出结局。成功只回传产物路径（toast 的两个动作要用），失败只回传面向用户的原因 */
-export type ExportOutcome =
-  | { readonly ok: true; readonly output: string }
-  | { readonly ok: false; readonly message: string };
+/* 导出结局收敛为共享的 `Outcome`（src/types/index.ts）：导出成功只回传产物路径
+   （toast 的两个动作要用），失败只回传面向用户的原因。 */
 
 export interface ExportDialogProps {
   readonly request: ExportRequest;
@@ -67,13 +67,10 @@ export interface ExportDialogProps {
    */
   readonly onBusyChange: (busy: boolean) => void;
   readonly onClose: () => void;
-  readonly onDone: (outcome: ExportOutcome) => void;
+  readonly onDone: (outcome: Outcome) => void;
 }
 
 /* ── 常量（技术值，不是文案） ─────────────────────────────────── */
-
-/** 超过这个时长才显示进度说明（DG 6.6：导出中 >2s 追加提示） */
-const SLOW_HINT_MS = 2000;
 
 const EXTENSION: Record<ExportKind, string> = { html: "html", pdf: "pdf" };
 
@@ -118,12 +115,6 @@ function withExtension(path: string, extension: string): string {
   return `${stem}.${extension}`;
 }
 
-/** 取父目录（本地图片相对路径的解析基准）；无分隔符（裸文件名）返回 null */
-function parentDirOf(path: string): string | null {
-  const index = Math.max(path.lastIndexOf("\\"), path.lastIndexOf("/"));
-  return index > 0 ? path.slice(0, index) : null;
-}
-
 /* ── HTML 导出（前端渲染 payload → 后端重写路径落盘） ───────── */
 
 /**
@@ -157,51 +148,7 @@ export async function runHtmlExport(
   return exportHtml(payload, output, mode, overwrite);
 }
 
-/* ── 图标（与 App/ContextMenu 同一套画法：24 视窗 / stroke 1.5 / currentColor） ── */
-
-function Glyph({
-  size,
-  children,
-}: {
-  readonly size: number;
-  readonly children: ReactNode;
-}) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.5}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      {children}
-    </svg>
-  );
-}
-
-/** 单选：选中时圆心实心点（不用色块，避免在 hover 底色上出现第二枚色块） */
-function IconRadio({ checked }: { readonly checked: boolean }) {
-  return (
-    <Glyph size={16}>
-      <circle cx="12" cy="12" r="8" />
-      {checked ? <circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none" /> : null}
-    </Glyph>
-  );
-}
-
-/** 复选：方框 + 对勾 */
-function IconCheckbox({ checked }: { readonly checked: boolean }) {
-  return (
-    <Glyph size={16}>
-      <rect x="4" y="4" width="16" height="16" rx="4" />
-      {checked ? <path d="m8 12.3 2.8 2.8L16.2 9.5" /> : null}
-    </Glyph>
-  );
-}
+/* ── 本卡独有的结果图标（骨架 Glyph 收敛在 ./ui，24 视窗 / stroke 1.5 / currentColor） ── */
 
 function IconSuccess() {
   return (
@@ -236,65 +183,6 @@ function IconClose() {
     <Glyph size={12}>
       <path d="M6 6l12 12M18 6 6 18" />
     </Glyph>
-  );
-}
-
-/** 按钮内的 10px 微 spinner：颜色跟随按钮文字（brand 底上是反白，卡片上是墨色） */
-function MicroSpinner() {
-  return (
-    <span
-      aria-hidden
-      className="h-2.5 w-2.5 shrink-0 animate-spin-micro rounded-full border-[1.5px]"
-      // 关键词而非色值（红线 14 禁的是裸色值）：借按钮自身的 currentColor，
-      // 主按钮反白、次按钮墨色，两种底色下都看得见
-      style={{ borderColor: "currentColor", borderTopColor: "transparent" }}
-    />
-  );
-}
-
-/* ── 选项行 ─────────────────────────────────────────────────── */
-
-interface OptionRowProps {
-  readonly role: "radio" | "checkbox";
-  readonly checked: boolean;
-  readonly label: string;
-  readonly hint?: string;
-  readonly disabled: boolean;
-  readonly onSelect: () => void;
-}
-
-/**
- * 一行可选项：左侧 16px 标记槽 + 主文案 + 可选的一行淡字说明。
- * 用 button + role 而非原生 input：原生控件带浏览器默认外观与聚焦环，
- * 和本项目"反馈只换背景色"的语言对不上；语义靠 role/aria-checked 补齐。
- */
-function OptionRow({ role, checked, label, hint, disabled, onSelect }: OptionRowProps) {
-  return (
-    <button
-      type="button"
-      role={role}
-      aria-checked={checked}
-      aria-disabled={disabled ? true : undefined}
-      onClick={disabled ? undefined : onSelect}
-      className={`flex w-full items-start gap-2 rounded-row px-2 py-1.5 text-left ${
-        disabled ? "cursor-default opacity-40" : "hover:bg-hover"
-      }`}
-    >
-      <span
-        aria-hidden
-        className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center ${
-          checked ? "text-primary" : "text-tertiary"
-        }`}
-      >
-        {role === "radio" ? <IconRadio checked={checked} /> : <IconCheckbox checked={checked} />}
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block text-ui text-primary">{label}</span>
-        {hint === undefined ? null : (
-          <span className="block text-ui-xs text-tertiary">{hint}</span>
-        )}
-      </span>
-    </button>
   );
 }
 

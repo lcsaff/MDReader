@@ -32,7 +32,6 @@
 
 use std::collections::HashSet;
 use std::fs;
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
@@ -40,6 +39,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use tauri::Manager;
 
 use crate::error::{AppError, AppResult};
+use crate::util::fs::write_atomic;
 
 // ---------------------------------------------------------------------------
 // 数据根目录（安装版 / 便携版，UPGRADE_PLAN 2.0 = DG F19）
@@ -523,48 +523,6 @@ pub struct LarkCredentialStatus {
 // 读写实现
 // ---------------------------------------------------------------------------
 
-/// 写临时文件并强制落盘。`sync_all` 不能省：`write_all` 只保证数据进了内核页缓存，
-/// 之后 rename 再断电，磁盘上仍可能是一个长度为 0 的文件。
-fn write_all_synced(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let mut file = fs::File::create(path)?;
-    file.write_all(bytes)?;
-    file.sync_all()
-}
-
-/// 原子写文件：先写同目录下的 `<name>.tmp`，`sync_all` 落盘后再 `rename` 覆盖目标。
-///
-/// 为什么必须这样：直接 `File::create` + `write_all` 会先把目标文件截断为 0 字节，
-/// 此刻断电/崩溃就得到一个空的 `settings.json`——用户所有偏好归零。
-/// Windows 上 [`std::fs::rename`] 走 `MoveFileExW(MOVEFILE_REPLACE_EXISTING)`，
-/// 同卷内是原子替换：读者要么看到旧内容，要么看到新内容，不会看到半截文件。
-/// 临时文件与目标同目录，保证同卷（跨卷 rename 会退化成复制，失去原子性）。
-fn write_atomic(path: &Path, bytes: &[u8]) -> AppResult<()> {
-    let dir = path
-        .parent()
-        .ok_or_else(|| AppError::config(format!("目标路径没有父目录：{}", path.display())))?;
-    fs::create_dir_all(dir)?;
-
-    let file_name = path
-        .file_name()
-        .ok_or_else(|| AppError::config(format!("目标路径不是文件：{}", path.display())))?;
-    let mut tmp_name = file_name.to_os_string();
-    tmp_name.push(".tmp");
-    let tmp = dir.join(tmp_name);
-
-    if let Err(err) = write_all_synced(&tmp, bytes) {
-        let _ = fs::remove_file(&tmp);
-        return Err(err.into());
-    }
-
-    if let Err(err) = fs::rename(&tmp, path) {
-        // rename 失败要清掉临时文件，否则用户目录里会残留 settings.json.tmp
-        let _ = fs::remove_file(&tmp);
-        return Err(err.into());
-    }
-
-    Ok(())
-}
-
 /// 把损坏的 `settings.json` 挪到 [`CORRUPT_BACKUP_NAME`]，失败只记日志。
 ///
 /// 用 rename 而不是 copy：坏文件必须从原位置消失，否则下次启动又会走一遍
@@ -688,12 +646,14 @@ pub async fn save_settings(settings: Settings) -> AppResult<()> {
 
 /// 「关于」对话框需要的应用元信息（UPGRADE_PLAN 附录 A.1「关于 MDNaonao」）。
 ///
-/// 三个字段都是前端拿不到的：版本号只存在于 `Cargo.toml`（前端 package.json 是另一份，
-/// 会漂）；便携标志与数据根目录只有后端探测得出。字段名即前后端契约（camelCase）。
+/// 三个字段都是前端拿不到的：版本号的唯一源是 `tauri.conf.json > version`
+/// （package.json / Cargo.toml 均不写 version，2026-11 三处归一后结构上无法再漂），
+/// 经 `package_info()` 取得；便携标志与数据根目录只有后端探测得出。
+/// 字段名即前后端契约（camelCase）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppInfo {
-    /// `CARGO_PKG_VERSION`，与安装包版本同源
+    /// `tauri.conf.json > version`（唯一源），与安装包命名 / exe 属性同源
     pub version: String,
     /// 是否便携模式（关于框据此显示模式徽标）
     pub portable: bool,
@@ -702,11 +662,14 @@ pub struct AppInfo {
 }
 
 /// 读取应用元信息（版本 / 便携标志 / 数据根目录）。
+///
+/// `app: AppHandle` 形参不影响前端契约——由 tauri 注入，前端仍零参调用
+/// （既有约定见 [`allow_asset_dir`] 上方 `read_markdown` 的同款注释）。
 #[tauri::command]
-pub async fn app_info() -> AppResult<AppInfo> {
+pub async fn app_info(app: tauri::AppHandle) -> AppResult<AppInfo> {
     let root = data_root()?;
     Ok(AppInfo {
-        version: env!("CARGO_PKG_VERSION").to_string(),
+        version: app.package_info().version.to_string(),
         portable: root.mode == DataRootMode::Portable,
         data_dir: root.path.display().to_string(),
     })
@@ -1270,6 +1233,28 @@ mod tests {
     /// `window` 子对象的 key 全集（TS `WindowGeometry`）。
     const CONTRACT_WINDOW_KEYS: [&str; 5] = ["x", "y", "width", "height", "maximized"];
 
+    /// 版本号唯一源契约（2026-11 三处归一）：`tauri.conf.json > version` 是全仓唯一的
+    /// 版本号，关于框（[`app_info`]）、`--version`、安装包命名与 exe 属性全走它。
+    /// 删掉这个字段**不会有任何编译错误**——各处只会静默取到 Cargo.toml 的 0.0.0 占位——
+    /// 所以把「字段必须在、必须是 x.y.z 纯数字段」钉成红灯。
+    #[test]
+    fn app_version_single_source_is_tauri_conf() {
+        let conf_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tauri.conf.json");
+        let conf: serde_json::Value = serde_json::from_str(
+            &fs::read_to_string(&conf_path).expect("读取 tauri.conf.json 失败"),
+        )
+        .expect("解析 tauri.conf.json 失败");
+        let version = conf["version"].as_str().expect(
+            "tauri.conf.json 缺少 version 字段——版本号唯一源在此，缺失不会编译报错，只会静默变 0.0.0",
+        );
+        assert!(
+            version
+                .split('.')
+                .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit())),
+            "tauri.conf.json > version 应为 x.y.z 纯数字段，实为 {version}"
+        );
+    }
+
     /// 默认值必须与 DG 5.2 / 5.4 的基准一致。
     #[test]
     fn default_settings_match_spec() {
@@ -1608,29 +1593,6 @@ mod tests {
         let expected: BTreeSet<&str> = ["version", "portable", "dataDir"].into_iter().collect();
         assert_eq!(actual, expected, "app_info 字段契约漂移（TS 侧需同步）");
         assert_eq!(object["dataDir"], r"D:\MDNaonao\data");
-    }
-
-    /// 原子写：能覆盖已有文件，且不留下 `.tmp` 残渣。
-    #[test]
-    fn write_atomic_replaces_existing_and_leaves_no_temp() {
-        let dir = std::env::temp_dir().join(format!(
-            "mdnaonao-settings-test-{}-{:?}",
-            std::process::id(),
-            std::thread::current().id()
-        ));
-        let target = dir.join("settings.json");
-
-        write_atomic(&target, b"old").expect("首次写入应成功");
-        assert_eq!(fs::read(&target).expect("应能读回"), b"old");
-
-        write_atomic(&target, b"new-and-longer").expect("覆盖写入应成功");
-        assert_eq!(fs::read(&target).expect("应能读回"), b"new-and-longer");
-        assert!(
-            !dir.join("settings.json.tmp").exists(),
-            "临时文件必须已被 rename 消耗掉"
-        );
-
-        let _ = fs::remove_dir_all(&dir);
     }
 
     // -----------------------------------------------------------------------

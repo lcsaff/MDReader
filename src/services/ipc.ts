@@ -12,10 +12,10 @@
  * generate_handler!）。改任何一侧都要同步改另一侧，否则运行期才会暴露。
  * Rust struct 统一 #[serde(rename_all = "camelCase")]，故 TS 侧直接用 camelCase。
  *
- * 实现进度（2026-08-18）：files.rs（读文件/监听/最近列表/资源管理器定位）与
- * settings.rs（读写配置）已实装；export.rs 的 export_pdf 主路线（PrintToPdf COM 桥接）
- * 已在 M0-① 打通，export_html / print_document 与「打印专用隐藏窗口」由 M2 批次实装中；
- * shell_integ 的部分命令、settings 的飞书凭据位仍返回 AppError::NotImplemented，
+ * 实现进度（2026-11 止血清理后）：files.rs（读文件/监听/最近列表/资源管理器定位）、
+ * settings.rs（读写配置、飞书凭据）、export.rs（PrintToPdf COM 桥接 + CDP 兜底）、
+ * export_html / print_document 与「打印专用隐藏窗口」均已实装；
+ * 个别命令的非 Windows 兜底位仍返回 AppError::NotImplemented，
  * 调用会 reject，属预期行为（前端一律 try/catch 并转成面向用户的提示，不留白屏）。
  */
 
@@ -39,7 +39,6 @@ import type { EditorApp } from "../components/contextMenuItems";
 import type { RichTextPayload, RichTextResult } from "../components/shareRichText";
 import type { HtmlExportPayload } from "../render/htmlExport";
 import type {
-  DefaultAppStatus,
   DocumentPayload,
   ImportOutcome,
   ImportRequest,
@@ -509,25 +508,6 @@ export async function saveFileDialog(
   return picked ?? null;
 }
 
-/* ── 默认程序引导（F2 首启引导，M1 P0） ─────────────────────── */
-
-/**
- * 只读检测当前 .md 默认程序是谁（红线 2：UserChoice 只读，永不写入）。
- * → Rust: shell_integ::query_default_app()
- */
-export async function queryDefaultApp(): Promise<DefaultAppStatus> {
-  return invoke<DefaultAppStatus>("query_default_app");
-}
-
-/**
- * 跳转到系统「默认应用」设置页（ms-settings:defaultapps）。
- * Windows 10+ 的 UserChoice 禁止静默抢默认，只能引导用户手动选（DG 2.3-2）。
- * → Rust: shell_integ::open_default_apps_settings()
- */
-export async function openDefaultAppsSettings(): Promise<void> {
-  return invoke<void>("open_default_apps_settings");
-}
-
 /* ── 应用信息（「关于」对话框，UPGRADE_PLAN 附录 A 关于组） ──── */
 
 /**
@@ -581,7 +561,7 @@ export async function openFileDialog(): Promise<string | null> {
   const picked = await openDialog({
     multiple: false,
     directory: false,
-    filters: [{ name: "Markdown", extensions: MARKDOWN_EXTENSIONS }],
+    filters: [{ name: "Markdown", extensions: SUPPORTED_EXTENSIONS }],
   });
   return typeof picked === "string" ? picked : null;
 }
@@ -595,8 +575,12 @@ export async function openFolderDialog(): Promise<string | null> {
   return typeof picked === "string" ? picked : null;
 }
 
-/** 与 tauri.conf.json 的 bundle.fileAssociations.ext 保持一致（DG 8） */
-export const MARKDOWN_EXTENSIONS = ["md", "markdown", "mdown", "mkd", "mkdn"];
+/**
+ * 打开文件对话框的 Markdown 过滤器 + App 的扩展名判定共用这一份清单：
+ * 与 tauri.conf.json 的 bundle.fileAssociations.ext / Rust SUPPORTED_EXTENSIONS
+ * 保持一致（DG 8）。五份后缀清单是同一份契约，改一处必须同步其余各处。
+ */
+export const SUPPORTED_EXTENSIONS = ["md", "markdown", "mdown", "mkd", "mkdn"];
 
 /**
  * 取走冷启动待打开的文件路径（双击 .md 或命令行传参启动时）。

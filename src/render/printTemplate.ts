@@ -44,6 +44,16 @@ import type {
   OutlineNode,
   ResolvedTheme,
 } from "../types";
+import {
+  absolutizeCssUrls,
+  escapeHtml,
+  isRecord,
+  mountFailurePage,
+  settleAfterMount,
+  type CssUrlPolicy,
+} from "../utils/dom";
+import { parentDirOf } from "../utils/path";
+import { createRenderStage } from "../utils/renderStage";
 import { buildHtmlExport } from "./htmlExport";
 import { renderMarkdown } from "./preview";
 
@@ -68,9 +78,6 @@ export const PRINT_JOB_GLOBAL = "__MDNAONAO_PRINT_JOB__";
  * 导出的 PDF 若是空白，先看这个属性在不在，就能立刻分清是「前端没渲染完」还是「Rust 印早了」。
  */
 export const PRINT_READY_ATTR = "data-print-ready";
-
-/** 渲染失败时改打这个属性（值为错误信息），失败原因会直接印进 PDF，不留一页空白 */
-export const PRINT_ERROR_ATTR = "data-print-error";
 
 /**
  * 隐藏渲染窗口的三种作业：
@@ -140,10 +147,6 @@ const MOUNT_SETTLE_TIMEOUT_MS = 3000;
 
 /* ── 1. 读取 Rust 注入的打印任务 ────────────────────────────── */
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
 /**
  * 读取并校验打印任务；非打印窗口（或注入体不合法）返回 null。
  *
@@ -181,58 +184,9 @@ export function readPrintJob(): PrintJob | null {
 }
 
 /* ── 2. 离屏正文渲染（复用渲染管线） ────────────────────────── */
-
-interface PrintStage {
-  readonly host: HTMLDivElement;
-  readonly dispose: () => void;
-}
-
-/**
- * 造一个「A4 正文宽度」的离屏容器交给 renderMarkdown。
- *
- * 三条约束与 preview.ts 的 createRenderStage 同源，缺一不可：
- *   1. 必须挂在 document 上——脱离文档树没有布局，Mermaid 的 getBBox 会全拿到 0；
- *   2. 只能 visibility:hidden，不能 display:none——后者同样没有布局盒；
- *   3. 宽度必须写死成 [`PRINT_CONTENT_WIDTH_PX`]，理由见该常量注释。
- *
- * 排版变量直接写在 inline style 上：renderMarkdown 内部的舞台会整段镜像这份 style，
- * 于是离屏测量与最终版面用的是同一套字号。
- */
-function createPrintStage(): PrintStage {
-  const stage = document.createElement("div");
-  stage.setAttribute("data-print-stage", "true");
-  stage.setAttribute("aria-hidden", "true");
-  stage.style.cssText = [
-    "position:absolute",
-    "left:0",
-    "top:0",
-    `width:${PRINT_CONTENT_WIDTH_PX}px`,
-    "height:0",
-    "overflow:hidden",
-    "visibility:hidden",
-    "pointer-events:none",
-    "z-index:-1",
-  ].join(";");
-
-  const host = document.createElement("div");
-  host.className = PRINT_ROOT_CLASS;
-  // 代码一律折行：纸面没有横向滚动条，不折行就是把超长行裁掉（FR-08「代码块不截断换行」）
-  host.setAttribute("data-code-wrap", "on");
-  host.style.cssText = [
-    `width:${PRINT_CONTENT_WIDTH_PX}px`,
-    `--md-reading-font:${PRINT_FONT_PX}px`,
-    "--md-zoom:1",
-  ].join(";");
-
-  stage.appendChild(host);
-  document.body.appendChild(stage);
-  return {
-    host,
-    dispose: () => {
-      stage.remove();
-    },
-  };
-}
+/* 骨架收敛在 utils/renderStage.ts。宽度写死成 PRINT_CONTENT_WIDTH_PX、
+   排版变量直接写在 inline style 上（renderMarkdown 内部的舞台会整段镜像这份
+   style，于是离屏测量与最终版面用的是同一套字号），理由见调用点。 */
 
 /* ── 3. 文内目录页（FR-08） ─────────────────────────────────── */
 
@@ -281,30 +235,13 @@ function buildTocHtml(outline: readonly OutlineNode[]): string {
 
 /* ── 4. 样式收集与内联 ──────────────────────────────────────── */
 
-/**
- * 把 CSS 里的相对 `url(...)` 改写成绝对地址。
- *
- * 不做这一步最典型的翻车是 KaTeX：katex.min.css 里写的是 `url(fonts/KaTeX_Main-Regular.woff2)`，
- * 相对的是 `/vditor/dist/js/katex/`；一旦被内联进 `/index.html` 的 <style>，
- * 它就会去要 `/fonts/KaTeX_Main-Regular.woff2` —— 404，公式全部退化成系统字体。
- * 同理适用于打包产物 CSS 里的字体与背景图。
- */
-function absolutizeCssUrls(css: string, baseUrl: string): string {
-  return css.replace(
-    /url\(\s*(['"]?)([^'")]*)\1\s*\)/g,
-    (whole: string, quote: string, reference: string): string => {
-      // 空引用、绝对 URL（含 data:/blob:）、协议相对、纯 fragment 一律原样保留
-      if (reference === "" || /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(reference)) {
-        return whole;
-      }
-      try {
-        return `url(${quote}${new URL(reference, baseUrl).href}${quote})`;
-      } catch {
-        return whole;
-      }
-    },
-  );
-}
+/** 打印链的 url() 改写策略：宽放行（任何 scheme / // / #）、不裁空白、保留原文引号。
+ *  与 HTML 导出策略的差异是刻意的，勿互相抄（见 `utils/dom.ts` 的 `CssUrlPolicy`）。 */
+const PRINT_CSS_URL_POLICY: CssUrlPolicy = {
+  passthrough: /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i,
+  trimReference: false,
+  forceDoubleQuotes: false,
+};
 
 /**
  * `</style>` 防护。
@@ -348,7 +285,9 @@ async function collectPrintStyles(): Promise<string> {
 
   for (const node of Array.from(nodes)) {
     if (node instanceof HTMLStyleElement) {
-      chunks.push(absolutizeCssUrls(node.textContent ?? "", document.baseURI));
+      chunks.push(
+        absolutizeCssUrls(node.textContent ?? "", document.baseURI, PRINT_CSS_URL_POLICY),
+      );
       continue;
     }
     if (!(node instanceof HTMLLinkElement)) {
@@ -366,7 +305,7 @@ async function collectPrintStyles(): Promise<string> {
         console.warn("[print] stylesheet fetch failed", href, response.status);
         continue;
       }
-      chunks.push(absolutizeCssUrls(await response.text(), href));
+      chunks.push(absolutizeCssUrls(await response.text(), href, PRINT_CSS_URL_POLICY));
     } catch (error) {
       console.warn("[print] stylesheet fetch threw", href, error);
     }
@@ -534,14 +473,6 @@ a.vditor-anchor { display: none !important; }
 
 /* ── 5. 组装完整文档 ────────────────────────────────────────── */
 
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
 export interface PrintDocumentOptions {
   /** 文内目录页（FR-08） */
   includeToc: boolean;
@@ -564,7 +495,19 @@ export async function buildPrintDocument(
   source: string,
   options: PrintDocumentOptions,
 ): Promise<string> {
-  const stage = createPrintStage();
+  const stage = createRenderStage({
+    marker: "print",
+    // 宽度必须写死成 PRINT_CONTENT_WIDTH_PX，理由见该常量注释
+    width: PRINT_CONTENT_WIDTH_PX,
+    hostClassName: PRINT_ROOT_CLASS,
+    // 代码一律折行：纸面没有横向滚动条，不折行就是把超长行裁掉（FR-08「代码块不截断换行」）
+    hostAttrs: { "data-code-wrap": "on" },
+    hostStyleText: [
+      `width:${PRINT_CONTENT_WIDTH_PX}px`,
+      `--md-reading-font:${PRINT_FONT_PX}px`,
+      "--md-zoom:1",
+    ].join(";"),
+  });
   let bodyHtml = "";
   let tocHtml = "";
 
@@ -599,7 +542,7 @@ export async function buildPrintDocument(
       '<html lang="zh-CN" data-theme="light">',
       "<head>",
       '<meta charset="utf-8">',
-      `<title>${escapeHtml(title)}</title>`,
+      `<title>${escapeHtml(title, false)}</title>`,
       `<style>${sanitizeStyleText(css)}</style>`,
       `<style>${PRINT_OVERLAY_CSS}</style>`,
       "</head>",
@@ -648,57 +591,8 @@ export function mountPrintDocument(html: string): void {
 }
 
 /* ── 7. 打印页入口 ─────────────────────────────────────────── */
-
-/** 取父目录，作为本地图片相对路径基准；无分隔符（裸文件名）返回 null */
-function parentDirOf(path: string): string | null {
-  const index = Math.max(path.lastIndexOf("\\"), path.lastIndexOf("/"));
-  return index <= 0 ? null : path.slice(0, index);
-}
-
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    window.setTimeout(resolve, ms);
-  });
-}
-
-function nextFrame(): Promise<void> {
-  return new Promise((resolve) => {
-    window.requestAnimationFrame(() => {
-      resolve();
-    });
-  });
-}
-
-/**
- * 装载之后再等一轮：内联样式表是新解析的，字体会重新触发一次加载，
- * 布局也要重新走一遍。不等就 emit，Rust 有可能印在「样式刚生效、行高还没稳」的那一帧上。
- */
-async function settleAfterMount(): Promise<void> {
-  if (typeof document.fonts !== "undefined") {
-    await Promise.race([document.fonts.ready, delay(MOUNT_SETTLE_TIMEOUT_MS)]);
-  }
-  await nextFrame();
-  await nextFrame();
-}
-
-/**
- * 渲染失败时的兜底页：把错误信息印出来。
- *
- * 为什么失败也照样 emit PRINT_READY：不发信号的话 Rust 只能干等到超时（默认 20s）
- * 再按现状开印，用户面对的是「点了导出，长时间没反应，最后拿到一页空白」。
- * 发信号 + 把原因印在纸上，等待时间恢复正常，且拿到的 PDF 自己解释了发生什么。
- * 文案刻意只放原始错误信息（技术值，非 UI 文案），不引 i18n——
- * 见交付说明里关于 `t.print.renderFailed` 的后续建议。
- */
-function mountFailurePage(error: unknown): void {
-  const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
-  document.documentElement.setAttribute("data-theme", "light");
-  document.documentElement.setAttribute(PRINT_ERROR_ATTR, message);
-  const block = document.createElement("pre");
-  block.className = "md-print-failure";
-  block.textContent = message;
-  document.body.replaceChildren(block);
-}
+/* parentDirOf 在 utils/path.ts；delay / nextFrame / settleAfterMount /
+   mountFailurePage 在 utils/dom.ts（此处与长图链共用，差异见那边 doc）。 */
 
 /**
  * `--action to-html` 的无 UI 导出：本窗口渲染 → 自己 invoke `export_html` 落盘 → 回报成败。
@@ -762,7 +656,7 @@ export async function renderPrintPage(job: PrintJob): Promise<void> {
       isLarge: payload.isLarge,
     });
     mountPrintDocument(html);
-    await settleAfterMount();
+    await settleAfterMount({ fontTimeoutMs: MOUNT_SETTLE_TIMEOUT_MS, imageTimeoutMs: null });
   } catch (error) {
     console.error("[print] failed to build print document", error);
     mountFailurePage(error);

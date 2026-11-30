@@ -27,10 +27,15 @@
  */
 
 import { emitPrintReady, readMarkdown } from "../services/ipc";
+import { parentDirOf } from "../utils/path";
+import {
+  isRecord,
+  mountFailurePage,
+  settleAfterMount,
+} from "../utils/dom";
 import {
   buildPrintDocument,
   mountPrintDocument,
-  PRINT_ERROR_ATTR,
   PRINT_JOB_GLOBAL,
   PRINT_READY_ATTR,
 } from "./printTemplate";
@@ -103,10 +108,6 @@ const MAX_CANVAS_SIDE_PX = 65535;
 const MAX_CANVAS_AREA_PX = 268435456;
 
 /* ── 1. 读取注入的长图任务 ─────────────────────────────────── */
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
 
 /**
  * 读取并校验长图任务；**只有** `mode === "image"` 才返回非 null。
@@ -192,79 +193,10 @@ function applyLongImageCss(imageWidth: number): void {
 }
 
 /* ── 3. 就绪等待 ───────────────────────────────────────────── */
-
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    window.setTimeout(resolve, ms);
-  });
-}
-
-function nextFrame(): Promise<void> {
-  return new Promise((resolve) => {
-    window.requestAnimationFrame(() => {
-      resolve();
-    });
-  });
-}
-
-/**
- * 等所有 `<img>` 解码完成（含失败）。
- *
- * `mountPrintDocument` 是把节点 importNode 进当前文档，图片会**重新发起一次加载**，
- * 渲染管线里那次等待不算数。截图前不等，图位就是一块白。
- */
-async function waitForImages(timeoutMs: number): Promise<void> {
-  const pending = Array.from(document.images).filter((image) => !image.complete);
-  if (pending.length === 0) {
-    return;
-  }
-  const settled = Promise.all(
-    pending.map(
-      (image) =>
-        new Promise<void>((resolve) => {
-          // error 也 resolve：一张加载不出来的图不该把整次分享拖到超时
-          image.addEventListener("load", () => resolve(), { once: true });
-          image.addEventListener("error", () => resolve(), { once: true });
-        }),
-    ),
-  );
-  await Promise.race([settled, delay(timeoutMs)]);
-}
-
-/** 装载之后再等一轮：内联样式表是新解析的，字体会重新触发一次加载，布局要重走一遍 */
-async function settleAfterMount(): Promise<void> {
-  if (typeof document.fonts !== "undefined") {
-    await Promise.race([document.fonts.ready, delay(FONT_SETTLE_TIMEOUT_MS)]);
-  }
-  await waitForImages(IMAGE_SETTLE_TIMEOUT_MS);
-  await nextFrame();
-  await nextFrame();
-}
+/* delay / nextFrame / waitForImages / settleAfterMount 已收敛到 utils/dom.ts
+   （长图比打印模板多等 <img> 解码，见 settleAfterMount 的 imageTimeoutMs）。 */
 
 /* ── 4. 长图页入口 ─────────────────────────────────────────── */
-
-/** 取父目录，作为本地图片相对路径基准；无分隔符（裸文件名）返回 null */
-function parentDirOf(path: string): string | null {
-  const index = Math.max(path.lastIndexOf("\\"), path.lastIndexOf("/"));
-  return index <= 0 ? null : path.slice(0, index);
-}
-
-/**
- * 渲染失败时的兜底页。
- *
- * 为什么失败也照样 emit PRINT_READY：不发信号的话 Rust 只能干等到超时，
- * 用户面对的是「点了分享，长时间没反应，最后拿到一张空图」。
- * 发信号 + 把原因画进图里，等待时间恢复正常，且拿到的图自己解释了发生什么。
- */
-function mountFailurePage(error: unknown): void {
-  const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
-  document.documentElement.setAttribute("data-theme", "light");
-  document.documentElement.setAttribute(PRINT_ERROR_ATTR, message);
-  const block = document.createElement("pre");
-  block.className = "md-print-failure";
-  block.textContent = message;
-  document.body.replaceChildren(block);
-}
 
 /**
  * 长图渲染窗口的前端入口：读原文 → 渲染 → 装载 → 套长图版式 → 发就绪信号。
@@ -284,7 +216,10 @@ export async function renderLongImagePage(job: LongImageJob): Promise<void> {
     });
     mountPrintDocument(html);
     applyLongImageCss(job.imageWidth);
-    await settleAfterMount();
+    await settleAfterMount({
+      fontTimeoutMs: FONT_SETTLE_TIMEOUT_MS,
+      imageTimeoutMs: IMAGE_SETTLE_TIMEOUT_MS,
+    });
   } catch (error) {
     console.error("[long-image] failed to build the long image document", error);
     mountFailurePage(error);

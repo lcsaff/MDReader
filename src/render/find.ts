@@ -160,7 +160,6 @@ let searchToken = 0;
 let matchOffsets: number[] = [];
 /** 归一化后的关键词长度 = 每处命中在 haystack 中占的字符数 */
 let matchLength = 0;
-let matchTruncated = false;
 /** 已物化的 Range（与 matchOffsets 同下标），按需填充 */
 let rangeCache: (Range | null)[] = [];
 
@@ -603,7 +602,6 @@ export function clearFindHighlights(): void {
   matchOffsets = [];
   rangeCache = [];
   matchLength = 0;
-  matchTruncated = false;
   const store = registry();
   if (store !== null) {
     store.delete(FIND_HIGHLIGHT);
@@ -682,22 +680,11 @@ export async function runFindQuery(query: string): Promise<FindOutcome> {
   clearPulse();
   matchOffsets = offsets;
   matchLength = needle.length;
-  matchTruncated = truncated;
   rangeCache = new Array<Range | null>(offsets.length).fill(null);
   paintMatches();
   paintActive(null);
 
   return { total: offsets.length, truncated, stale: false };
-}
-
-/** 当前命中总数（供 store 之外的旁路读取，如状态栏） */
-export function getFindTotal(): number {
-  return matchOffsets.length;
-}
-
-/** 当前命中数是否触顶 */
-export function isFindTruncated(): boolean {
-  return matchTruncated;
 }
 
 export interface ActivateOptions {

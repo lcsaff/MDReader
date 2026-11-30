@@ -6,11 +6,12 @@
  * 安装器只能把自己注册成「候选程序」，最后那一下必须由用户在系统设置里点。
  * 这是平台约束而不是缺陷，所以本页的措辞一律如实：
  *   - 不写「一键设为默认」，写「Windows 不允许应用自己设为默认，需要你手动选一次」；
- *   - 「打开系统设置」只承诺把设置页打开，不承诺设置结果；
- *   - 设完与否都能继续用，向导可跳过、可再次进入。
+ *   - 只给出手动路径（设置 → 应用 → 默认应用，附 `ms-settings:defaultapps` 深链），
+ *     不承诺设置结果；设完与否都能继续用，向导可跳过、可再次进入。
  *
- * 【三步】① 欢迎（一句话说清这是什么）→ ② 一键跳系统设置（图文说明）→ ③ 完成。
- * 已经是默认程序时（`queryDefaultApp().isSelf`）**整步跳过第二步**，末页显示「已是默认」。
+ * 【三步】① 欢迎（一句话说清这是什么）→ ② 设默认（编号步骤 + 手动路径）→ ③ 完成。
+ * （原「已是默认自动跳第二步」依赖 `query_default_app` 只读检测，该占位命令已随
+ * 止血清理删除，现恒走第二步——与旧版检测失败时的行为一致。）
  *
  * 【视觉与动效纪律】
  *   - 卡片 `rounded-modal`，主按钮 `bg-brand text-inverted rounded-btn h-btn`（DG 6.4-14）；
@@ -39,7 +40,6 @@ import {
 } from "react";
 
 import { t } from "../i18n/zh-CN";
-import { openDefaultAppsSettings, queryDefaultApp } from "../services/ipc";
 
 /* ── 首启标志（本组件自带的一点点持久化） ───────────────────── */
 
@@ -81,19 +81,7 @@ export function markFirstRunDone(): void {
 /** 三步：欢迎 / 设默认 / 完成 */
 const STEP_COUNT = 3;
 const STEP_WELCOME = 0;
-const STEP_DEFAULT = 1;
 const STEP_DONE = 2;
-
-/**
- * 只读检测的三种结局。
- *   checking —— 命令在飞（首帧就是它，避免第二步先闪一下"未设置"）
- *   self     —— 已是默认：第二步整步跳过
- *   other    —— 不是默认：正常走第二步
- *   unknown  —— 检测失败（命令未实现 / 注册表读不到）：**按 other 处理**，
- *               引导照走。读不到默认程序是常态而非错误（DG shell_integ 注释），
- *               不该因此把这条 P0 流程整个吞掉。
- */
-type DefaultAppState = "checking" | "self" | "other" | "unknown";
 
 interface PanelSpec {
   readonly key: string;
@@ -147,58 +135,9 @@ function NumberedSteps({ steps }: { readonly steps: readonly string[] }) {
 
 export function FirstRunGuide({ onClose }: FirstRunGuideProps) {
   const [step, setStep] = useState(STEP_WELCOME);
-  const [defaultState, setDefaultState] = useState<DefaultAppState>("checking");
-  /** 点过「打开系统设置」之后，次要按钮从「稍后再说」变成「下一步」 */
-  const [settingsOpened, setSettingsOpened] = useState(false);
-  /** 深链没打开（老系统 / 策略限制）：补一行手动路径，不假装成功 */
-  const [settingsFailed, setSettingsFailed] = useState(false);
 
   const cardRef = useRef<HTMLDivElement>(null);
   const primaryRef = useRef<HTMLButtonElement>(null);
-  /** 窗口重新获得焦点时的复检要读到当前步，但不该因此重挂监听 */
-  const stepRef = useRef(step);
-
-  useEffect(() => {
-    stepRef.current = step;
-  }, [step]);
-
-  const isSelf = defaultState === "self";
-
-  /* ── 只读检测当前默认程序（红线 2：只读，永不写 UserChoice） ── */
-
-  const refreshDefaultApp = useCallback((): void => {
-    void queryDefaultApp()
-      .then((status) => {
-        setDefaultState(status.isSelf ? "self" : "other");
-        // 用户刚在系统设置里选完切回来：第二步的使命已经完成，直接推到末页
-        if (status.isSelf && stepRef.current === STEP_DEFAULT) {
-          setStep(STEP_DONE);
-        }
-      })
-      .catch((error: unknown) => {
-        // 命令尚未实装 / 注册表读不到都会走这里，一律按"不确定"处理并继续引导
-        console.warn("[first-run] query default app failed", error);
-        setDefaultState("unknown");
-      });
-  }, []);
-
-  useEffect(() => {
-    refreshDefaultApp();
-  }, [refreshDefaultApp]);
-
-  /**
-   * 用户去系统设置点完再切回来，本窗口会重新获得焦点——那正是复检的时机。
-   * 没有这一下，末页就只能一直说"没设成"，而用户明明刚设好。
-   */
-  useEffect(() => {
-    const onFocus = (): void => {
-      refreshDefaultApp();
-    };
-    window.addEventListener("focus", onFocus);
-    return () => {
-      window.removeEventListener("focus", onFocus);
-    };
-  }, [refreshDefaultApp]);
 
   /* ── 步进与关闭 ── */
 
@@ -208,25 +147,7 @@ export function FirstRunGuide({ onClose }: FirstRunGuideProps) {
   }, [onClose]);
 
   const goNext = useCallback((): void => {
-    setStep((current) => {
-      // 已是默认 → 第二步没有任何事可做，整步跳过（规格明确要求）
-      if (current === STEP_WELCOME && isSelf) {
-        return STEP_DONE;
-      }
-      return Math.min(current + 1, STEP_DONE);
-    });
-  }, [isSelf]);
-
-  const openSettings = useCallback((): void => {
-    void openDefaultAppsSettings()
-      .then(() => {
-        setSettingsFailed(false);
-        setSettingsOpened(true);
-      })
-      .catch((error: unknown) => {
-        console.warn("[first-run] open default apps settings failed", error);
-        setSettingsFailed(true);
-      });
+    setStep((current) => Math.min(current + 1, STEP_DONE));
   }, []);
 
   /* ── 键盘：Esc 关闭 + Tab 焦点陷阱（DG 6.5） ── */
@@ -299,30 +220,21 @@ export function FirstRunGuide({ onClose }: FirstRunGuideProps) {
               t.firstRun.settingsStep3,
             ]}
           />
-          {settingsFailed ? (
-            <p className="mt-3 text-ui-sm text-warn">
-              {t.firstRun.openSettingsFailed}
-            </p>
-          ) : null}
-          {defaultState === "checking" ? (
-            <p className="mt-3 text-ui-sm text-caption">{t.firstRun.checking}</p>
-          ) : null}
+          {/* 手动路径常驻（原「深链打不开」兜底文案复用）；深链是技术值，
+              可复制，老系统/组策略限制下也可手动输入 */}
+          <p className="mt-3 text-ui-sm text-warn">
+            {t.firstRun.openSettingsFailed}
+            <code className="ml-1 select-all">ms-settings:defaultapps</code>
+          </p>
         </>
       ),
     },
     {
       key: "done",
       title: t.firstRun.doneTitle,
-      body: isSelf ? t.firstRun.alreadyDefaultBody : t.firstRun.notDefaultBody,
+      body: t.firstRun.notDefaultBody,
       extra: (
-        <p className="mt-3 text-ui-sm text-tertiary">
-          {isSelf ? (
-            <span className="mr-2 inline-flex h-5 items-center rounded-chip bg-hover px-2 text-ui-xs text-secondary">
-              {t.firstRun.alreadyDefault}
-            </span>
-          ) : null}
-          {t.firstRun.doneBody}
-        </p>
+        <p className="mt-3 text-ui-sm text-tertiary">{t.firstRun.doneBody}</p>
       ),
     },
   ];
@@ -330,21 +242,12 @@ export function FirstRunGuide({ onClose }: FirstRunGuideProps) {
   /* ── 底部按钮：最多两个（次要 + 主按钮），三步各不相同 ── */
 
   const secondary: FooterButton | null =
-    step === STEP_WELCOME
-      ? { label: t.firstRun.skip, run: close }
-      : step === STEP_DEFAULT
-        ? {
-            label: settingsOpened ? t.firstRun.next : t.firstRun.later,
-            run: goNext,
-          }
-        : null;
+    step === STEP_WELCOME ? { label: t.firstRun.skip, run: close } : null;
 
   const primary: FooterButton =
-    step === STEP_WELCOME
-      ? { label: t.firstRun.next, run: goNext }
-      : step === STEP_DEFAULT
-        ? { label: t.firstRun.openSettings, run: openSettings }
-        : { label: t.firstRun.finish, run: close };
+    step === STEP_DONE
+      ? { label: t.firstRun.finish, run: close }
+      : { label: t.firstRun.next, run: goNext };
 
   return (
     // 遮罩点击**不关**向导：这是一次需要明确表态的引导（跳过/走完都有按钮），

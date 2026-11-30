@@ -29,7 +29,12 @@
  */
 
 import { t } from "../i18n/zh-CN";
-import { assetToken } from "../render/htmlExport";
+import {
+  extractLocalAssets,
+  restoreExternalImages,
+  stripCodeBlockChrome,
+} from "../utils/renderPost";
+import { createRenderStage } from "../utils/renderStage";
 import { renderMarkdown } from "../render/preview";
 import type { FileEncoding, FrontmatterDisplay } from "../types";
 
@@ -97,12 +102,6 @@ const STAGE_READING_WIDTH = "medium";
 /** 分享件的正文基准字号与缩放（阅读区那两个变量由 App 注入，这里自己定死） */
 const STAGE_READING_FONT = "16px";
 const STAGE_ZOOM = "1";
-
-/**
- * `enhanceCodeBlocks` 给代码块套的壳标记（preview.ts 的 `CODE_WRAP_MARKER`，未导出）。
- * 契约：preview.ts 改这个字面量时本处必须同步（htmlExport.ts 有同一份注释）。
- */
-const CODE_BLOCK_MARKER = "data-code-block";
 
 /** 整棵子树原样保留、不做样式内联的元素（见文件头「已知不保真项」） */
 const OPAQUE_SUBTREE = "svg";
@@ -251,104 +250,12 @@ function collectLightTokens(): Map<string, string> {
 }
 
 /* ── 2. 离屏舞台 ───────────────────────────────────────────── */
-
-interface Stage {
-  readonly host: HTMLDivElement;
-  readonly dispose: () => void;
-}
-
-/**
- * 建一个与阅读区同构、但**强制浅色**的离屏容器。
- *
- * `visibility:hidden` 而非 `display:none`：后者没有布局盒，`getComputedStyle` 拿到的
- * 尺寸类属性全是 0/auto，Mermaid 的 getBBox() 与 KaTeX 的宽度测量也会集体失灵
- * （preview.ts / htmlExport.ts 的离屏舞台同理）。
- */
-function createStage(): Stage {
-  const stage = document.createElement("div");
-  stage.setAttribute("data-share-stage", "true");
-  stage.setAttribute("aria-hidden", "true");
-  // 显式主题标记：给可能按 [data-theme] 选择的样式一个正确答案（tokens 走下面的变量覆盖）
-  stage.setAttribute("data-theme", "light");
-  stage.style.cssText = [
-    "position:absolute",
-    "left:0",
-    "top:0",
-    `width:${STAGE_WIDTH}px`,
-    "height:0",
-    "overflow:hidden",
-    "visibility:hidden",
-    "pointer-events:none",
-    "z-index:-1",
-    // 原生部件（滚动条、表单件）也按浅色算，避免个别 UA 色渗进计算值
-    "color-scheme:light",
-  ].join(";");
-
-  for (const [name, value] of collectLightTokens()) {
-    stage.style.setProperty(name, value);
-  }
-
-  const column = document.createElement("div");
-  column.setAttribute("data-reading-width", STAGE_READING_WIDTH);
-  // 分享件里没有横向滚动条可用，代码一律折行
-  column.setAttribute("data-code-wrap", "on");
-  column.style.setProperty("--md-reading-font", STAGE_READING_FONT);
-  column.style.setProperty("--md-zoom", STAGE_ZOOM);
-
-  const host = document.createElement("div");
-  host.className = "markdown-body md-content vditor-reset vditor-reset--anchor";
-  host.setAttribute("data-code-wrap", "on");
-  host.style.setProperty("--md-reading-font", STAGE_READING_FONT);
-  host.style.setProperty("--md-zoom", STAGE_ZOOM);
-
-  column.appendChild(host);
-  stage.appendChild(column);
-  document.body.appendChild(stage);
-
-  return {
-    host,
-    dispose: () => {
-      stage.remove();
-    },
-  };
-}
+/* 骨架收敛在 utils/renderStage.ts；本链的差异（强制浅色：data-theme +
+   浅色 tokens 覆盖 + color-scheme）在调用点传。 */
 
 /* ── 3. 正文后处理 ─────────────────────────────────────────── */
-
-/** 摘掉代码块外壳与工具条，把 `<pre>` 还原到原位（分享件里没有 hover，也没有剪贴板） */
-function stripCodeBlockChrome(host: HTMLElement): void {
-  for (const wrapper of Array.from(
-    host.querySelectorAll<HTMLElement>(`[${CODE_BLOCK_MARKER}]`),
-  )) {
-    const pre = wrapper.querySelector("pre");
-    if (pre === null) {
-      wrapper.remove();
-      continue;
-    }
-    wrapper.replaceWith(pre);
-  }
-}
-
-/**
- * 外链图片占位块 → 真正的 `<img>`。
- * 是否发起请求由收件端决定：红线 4 管的是本应用运行时的网络行为，
- * 而一份交给别人的稿子里留个点不动的占位块才是真的丢信息。
- */
-function restoreExternalImages(host: HTMLElement): void {
-  for (const placeholder of Array.from(
-    host.querySelectorAll<HTMLElement>("[data-external-image]"),
-  )) {
-    const source = placeholder.getAttribute("data-external-image") ?? "";
-    if (source === "") {
-      placeholder.remove();
-      continue;
-    }
-    const image = document.createElement("img");
-    image.setAttribute("src", source);
-    image.setAttribute("alt", placeholder.getAttribute("data-external-alt") ?? "");
-    placeholder.replaceWith(image);
-  }
-}
+/* stripCodeBlockChrome / restoreExternalImages / extractLocalAssets
+   已收敛到 utils/renderPost.ts（与导出链共用，差异见那边 doc）。 */
 
 /**
  * 任务列表的 `<input type=checkbox>` → 字符勾选框。
@@ -363,32 +270,6 @@ function replaceTaskCheckboxes(host: HTMLElement): void {
     glyph.textContent = box.checked ? t.shareDialog.taskDone : t.shareDialog.taskTodo;
     box.replaceWith(glyph);
   }
-}
-
-/**
- * 本地图片 → 占位 token，并收集「token ↔ 绝对路径」清单。
- * 同一张图多处出现共用一个 token：Rust 侧因此只读一次盘、只内联一份 base64。
- */
-function extractLocalAssets(host: HTMLElement): RichTextAsset[] {
-  const assets: RichTextAsset[] = [];
-  const tokenByPath = new Map<string, string>();
-
-  for (const image of Array.from(
-    host.querySelectorAll<HTMLImageElement>("img[data-local-path]"),
-  )) {
-    const path = image.getAttribute("data-local-path") ?? "";
-    if (path === "") {
-      continue;
-    }
-    let token = tokenByPath.get(path);
-    if (token === undefined) {
-      token = assetToken(assets.length);
-      tokenByPath.set(path, token);
-      assets.push({ token, path });
-    }
-    image.setAttribute("src", token);
-  }
-  return assets;
 }
 
 /* ── 4. 样式内联 ───────────────────────────────────────────── */
@@ -536,7 +417,22 @@ function rootDeclarations(host: HTMLElement): string {
 export async function buildRichText(
   options: BuildRichTextOptions,
 ): Promise<RichTextDocument> {
-  const stage = createStage();
+  const stage = createRenderStage({
+    marker: "share",
+    width: STAGE_WIDTH,
+    // 显式主题标记：给可能按 [data-theme] 选择的样式一个正确答案（tokens 走下面的变量覆盖）
+    stageAttrs: { "data-theme": "light" },
+    // 原生部件（滚动条、表单件）也按浅色算，避免个别 UA 色渗进计算值
+    stageCss: { "color-scheme": "light" },
+    stageVars: collectLightTokens(),
+    column: {
+      attrs: { "data-reading-width": STAGE_READING_WIDTH, "data-code-wrap": "on" },
+      css: { "--md-reading-font": STAGE_READING_FONT, "--md-zoom": STAGE_ZOOM },
+    },
+    hostClassName: "markdown-body md-content vditor-reset vditor-reset--anchor",
+    hostAttrs: { "data-code-wrap": "on" },
+    hostCss: { "--md-reading-font": STAGE_READING_FONT, "--md-zoom": STAGE_ZOOM },
+  });
 
   try {
     const rendered = await renderMarkdown({

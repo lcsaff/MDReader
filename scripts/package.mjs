@@ -97,8 +97,14 @@ function humanSize(bytes) {
 }
 
 // ── 1. 读版本号 ────────────────────────────────────────────────
+// 版本号唯一源 = tauri.conf.json（package.json / Cargo.toml 均已不写 version）。
+// 缺失就直接炸：静默退回 0.0.0 只会让产物命名对不上，在后面 expectedSetup 处
+// 抛一个看不出根因的错误。
 const conf = JSON.parse(fs.readFileSync(CONF, "utf8"));
-const version = conf.version ?? "0.0.0";
+if (!conf.version) {
+  throw new Error("tauri.conf.json 缺少 version 字段（版本号唯一源在此），无法命名产物");
+}
+const version = conf.version;
 const productName = conf.productName ?? "MDNaonao";
 const binName = "mdnaonao.exe";
 log(`产品 ${productName} v${version}`);

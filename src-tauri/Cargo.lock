@@ -2405,7 +2405,7 @@ dependencies = [
 
 [[package]]
 name = "mdnaonao"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "clap",
  "encoding_rs",
@@ -2425,7 +2425,6 @@ dependencies = [
  "tracing",
  "tracing-appender",
  "tracing-subscriber",
- "url",
  "webview2-com",
  "windows",
  "windows-core 0.61.2",

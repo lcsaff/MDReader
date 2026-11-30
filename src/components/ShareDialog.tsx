@@ -35,6 +35,9 @@ import { composeSegments, decodePngToRgba } from "../render/longImage";
 import { buildRichText, type RichTextPayload, type RichTextResult, type ShareTarget } from "./shareRichText";
 import { describeError, useFileSessionStore } from "../stores/fileSession";
 import { useSettingsStore } from "../stores/settings";
+import type { Outcome } from "../types";
+import { parentDirOf } from "../utils/path";
+import { Glyph, MicroSpinner } from "./ui";
 
 /* ── 对外契约（App.tsx / contextMenuItems.ts 按这些类型接线） ── */
 
@@ -103,13 +106,8 @@ export interface ShareBackend {
   readonly pickImagePath: ((defaultPath: string) => Promise<string | null>) | null;
 }
 
-/**
- * 分享结局。形状与 ExportOutcome 保持一致，App 可以复用同一个 ExportToast 渲染，
- * 不必为分享再造一套提示条。
- */
-export type ShareOutcome =
-  | { readonly ok: true; readonly message: string; readonly output?: string }
-  | { readonly ok: false; readonly message: string };
+/* 分享结局收敛为共享的 `Outcome`（src/types/index.ts），与导出同形，
+   App 可以复用同一个 ExportToast 渲染，不必为分享再造一套提示条。 */
 
 export interface ShareDialogProps {
   readonly request: ShareRequest;
@@ -117,7 +115,7 @@ export interface ShareDialogProps {
   /** 生成中/结束的开关。App 据此决定 Esc 与遮罩点击是否放行（进行中关掉只会丢反馈） */
   readonly onBusyChange: (busy: boolean) => void;
   readonly onClose: () => void;
-  readonly onDone: (outcome: ShareOutcome) => void;
+  readonly onDone: (outcome: Outcome) => void;
 }
 
 /* ── 常量（技术值，不是文案） ─────────────────────────────── */
@@ -151,12 +149,6 @@ function baseNameOf(path: string): string {
   return index >= 0 ? path.slice(index + 1) : path;
 }
 
-/** 取父目录（本地图片相对路径的解析基准）；无分隔符（裸文件名）返回 null */
-function parentDirOf(path: string): string | null {
-  const index = Math.max(path.lastIndexOf("\\"), path.lastIndexOf("/"));
-  return index > 0 ? path.slice(0, index) : null;
-}
-
 /* ── 长图 base64 → 剪贴板位图 ───────────────────────────────── */
 
 /**
@@ -176,25 +168,7 @@ async function segmentsToClipboardImage(
   return decodePngToRgba(composed.bytes);
 }
 
-/* ── 图标（与 ExportDialog/ContextMenu 同一套画法：24 视窗 / stroke 1.5 / currentColor） ── */
-
-function Glyph({ size, children }: { readonly size: number; readonly children: ReactNode }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.5}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      {children}
-    </svg>
-  );
-}
+/* ── 本卡独有的入口图标（骨架 Glyph 与微 spinner 收敛在 ./ui） ── */
 
 /** 长图：一张竖向的图片 */
 function IconLongImage() {
@@ -225,17 +199,6 @@ function IconRichText() {
       <path d="M9 20h8a2 2 0 0 0 2-2V8" />
       <path d="M7 7h5M7 10.5h5M7 14h3" />
     </Glyph>
-  );
-}
-
-/** 按钮内的 10px 微 spinner：颜色跟随按钮文字（与 ExportDialog 同一实现） */
-function MicroSpinner() {
-  return (
-    <span
-      aria-hidden
-      className="h-2.5 w-2.5 shrink-0 animate-spin-micro rounded-full border-[1.5px]"
-      style={{ borderColor: "currentColor", borderTopColor: "transparent" }}
-    />
   );
 }
 
@@ -331,7 +294,7 @@ export function ShareDialog({
     (
       action: Exclude<RunningAction, null>,
       // 返回 null = 用户自己取消（保存框按了取消），什么都不该发生，也不该弹提示
-      task: () => Promise<ShareOutcome | null>,
+      task: () => Promise<Outcome | null>,
     ) => {
       if (running !== null) {
         return;

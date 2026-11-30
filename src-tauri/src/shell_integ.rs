@@ -18,15 +18,13 @@
 //! 5. Win11 下 HKCU 动词进「显示更多选项」是**设计行为，不是 bug**；
 //!    一级菜单需 COM 组件 + 代码签名，属 V2（DG 9.1 M4）。
 //!
-//! 正常路径下额外动词由 NSIS 安装钩子写入；本模块只在
-//! 「安装后用户在设置页手动开关右键菜单项」时使用。
-//!
 //! ## 便携模式（UPGRADE_PLAN 2.0 / DG F19）
 //!
 //! 便携版的承诺是「解压即用、拷走即净」——**在系统里不留任何痕迹**。
-//! 因此本模块所有注册表**写入**路径（含删除，删除也是写）统一走
-//! [`ensure_registry_writable`] 闸门：便携模式下一律短路 + `warn`，绝不落键。
-//! 只读检测（[`query_default_app`]）不受影响，它本来就不改系统。
+//! 原「注册表写入统一过 [`ensure_registry_writable`] 闸门」的实现已随
+//! 注册/注销额外动词等未实装的占位命令一并删除；**新增任何注册表写入
+//! （含删除，删除也是写）时必须先重建该闸门**：便携模式下一律短路 + `warn`，
+//! 绝不落键。本模块现存代码全部是只读探测，不涉及该闸门。
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -34,6 +32,8 @@ use std::time::{Duration, SystemTime};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{AppError, AppResult};
+use crate::util::fs::normalize_win_path;
+use crate::util::run_blocking;
 
 /// 自家 ProgID。
 /// TODO(M2)：`tauri build` 后核对 bundler 为 fileAssociations 生成的实际 ProgID
@@ -43,149 +43,9 @@ pub const PROGID: &str = "MDNaonao.md";
 /// 动词注册根（installMode=currentUser → HKCU）。
 pub const CLASSES_ROOT: &str = r"Software\Classes";
 
-/// 只读检测默认程序时使用的键（**只读，永不写入**）。
-pub const USER_CHOICE_KEY: &str =
-    r"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.md\UserChoice";
-
-/// 额外右键动词。每新增一项，必须同步：
-/// (1) `nsis-hooks.nsh` 的写入与删除清单；(2) DG 3.1 的 FR 编号；(3) 设置页开关。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum ShellVerb {
-    /// 转为 HTML（v1.0 / M2，FR-07）
-    ToHtml,
-    /// 转为 PDF（v1.0 / M2，FR-08）
-    ToPdf,
-    /// 导入 Obsidian（v1.1 / M3，FR-09）
-    ImportObsidian,
-    /// 生成长图（v1.1 / M3，FR-10）
-    ShareImage,
-}
-
-impl ShellVerb {
-    /// 注册表子键名（挂在 `HKCU\Software\Classes\<PROGID>\shell\` 下）。
-    pub fn key_name(&self) -> &'static str {
-        match self {
-            ShellVerb::ToHtml => "MDNaonao.ToHtml",
-            ShellVerb::ToPdf => "MDNaonao.ToPdf",
-            ShellVerb::ImportObsidian => "MDNaonao.ImportObsidian",
-            ShellVerb::ShareImage => "MDNaonao.ShareImage",
-        }
-    }
-
-    /// 对应的 `--action` 取值，必须与 [`crate::cmdline::Action`] 一一对应。
-    pub fn action(&self) -> crate::cmdline::Action {
-        match self {
-            ShellVerb::ToHtml => crate::cmdline::Action::ToHtml,
-            ShellVerb::ToPdf => crate::cmdline::Action::ToPdf,
-            ShellVerb::ImportObsidian => crate::cmdline::Action::ImportObsidian,
-            ShellVerb::ShareImage => crate::cmdline::Action::ShareImage,
-        }
-    }
-}
-
-/// 当前 `.md` 默认程序的只读检测结果（首启引导用，FR-09 之外的 F9 引导流程）。
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DefaultAppStatus {
-    /// UserChoice 里记录的 ProgID（读不到则为 None）
-    pub current_progid: Option<String>,
-    /// 是否已是本应用
-    pub is_self: bool,
-}
-
-// ---------------------------------------------------------------------------
-// 便携模式闸门
-// ---------------------------------------------------------------------------
-
-/// 注册表写入的统一闸门：便携模式下短路（UPGRADE_PLAN 2.0）。
-///
-/// 返回 `Err` 而不是 `Ok(())`：静默成功会让设置页的开关看起来生效了，
-/// 下次打开却又是关的——「点了没反应」正是批次 1 刚清零的那类问题。
-/// 前端按 `kind = "config"` 提示「便携版不改系统设置」即可。
-///
-/// **每一个** winreg 写入（`create_subkey` / `set_value` / `delete_subkey*`）
-/// 落地前都必须先过这里；新增写入函数时同步加一行调用。
-fn ensure_registry_writable(what: &str) -> AppResult<()> {
-    if !crate::settings::is_portable() {
-        return Ok(());
-    }
-    tracing::warn!(
-        operation = what,
-        "便携模式：已短路注册表写入（系统里不留痕迹）"
-    );
-    Err(AppError::config(format!(
-        "便携模式不写注册表（{what}）：文件关联与右键菜单请使用安装版"
-    )))
-}
-
-// ---------------------------------------------------------------------------
-// 命令骨架
-// ---------------------------------------------------------------------------
-
-/// **只读**检测 `.md` 当前默认程序（首启引导判断是否需要提示「设为默认」）。
-///
-/// TODO(M1)：winreg 读 [`USER_CHOICE_KEY`] 的 `ProgId` 值。
-/// 读不到属正常情况（系统未记录 / 权限受限），返回 `current_progid: None` 即可，不报错。
-/// **此函数只读，任何情况下不得写入该键。**
-#[tauri::command]
-pub async fn query_default_app() -> AppResult<DefaultAppStatus> {
-    Err(AppError::not_implemented(
-        "shell_integ::query_default_app（M1，只读检测）",
-    ))
-}
-
-/// 引导用户手动设默认：跳系统「默认应用」设置页。
-///
-/// TODO(M1)：`ms-settings:defaultapps` 深链；不同 Windows 版本落点不同，
-/// 引导文案与动图由前端负责（DG 6.4-14 三步向导）。
-#[tauri::command]
-pub async fn open_default_apps_settings() -> AppResult<()> {
-    Err(AppError::not_implemented(
-        "shell_integ::open_default_apps_settings（M1）",
-    ))
-}
-
-/// 注册额外右键动词（设置页开关打开时）。
-///
-/// TODO(M2)：winreg 在 `HKCU\Software\Classes\<PROGID>\shell\<key_name>` 下写
-/// 默认值（菜单文案）、`Icon`、`command\(默认) = "<exe>" --action <action> "%1"`；
-/// 写完调用 [`refresh_shell`]。**新增键必须同步进 `nsis-hooks.nsh` 删除清单。**
-#[tauri::command]
-pub async fn register_extra_verbs(verbs: Vec<ShellVerb>) -> AppResult<()> {
-    ensure_registry_writable("register_extra_verbs")?;
-    Err(AppError::not_implemented(format!(
-        "shell_integ::register_extra_verbs（M2）：{verbs:?}"
-    )))
-}
-
-/// 注销额外右键动词（设置页开关关闭时 / 卸载兜底）。
-///
-/// TODO(M2)：只 `delete_subkey_all` 自己的动词子键，
-/// **不动 `<PROGID>` 本身，更不动 `.md` 扩展名键**。
-#[tauri::command]
-pub async fn unregister_extra_verbs(verbs: Vec<ShellVerb>) -> AppResult<()> {
-    // 删除同样是写：便携版从来没写过键，也就没有可删的键
-    ensure_registry_writable("unregister_extra_verbs")?;
-    Err(AppError::not_implemented(format!(
-        "shell_integ::unregister_extra_verbs（M2）：{verbs:?}"
-    )))
-}
-
 // ---------------------------------------------------------------------------
 // 内部工具
 // ---------------------------------------------------------------------------
-
-/// 通知 Shell 关联已变更：`SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, NULL, NULL)`。
-///
-/// TODO(M2)：用已锁定版本的 `windows` crate 调用（红线 10：版本跟随 wry）。
-pub fn refresh_shell() -> AppResult<()> {
-    // 便携模式下没有任何关联变更需要广播，直接短路（省一次全系统 Shell 通知）
-    ensure_registry_writable("refresh_shell")?;
-    Err(AppError::not_implemented(
-        "shell_integ::refresh_shell（M2）",
-    ))
-}
 
 // ---------------------------------------------------------------------------
 // 在浏览器中打开（右键菜单「打开方式」组，UPGRADE_PLAN 附录 A.1）
@@ -267,7 +127,7 @@ pub async fn open_in_browser(path: PathBuf) -> AppResult<()> {
 
     // ShellExecuteExW 会同步等外壳把请求派发出去（冷启动浏览器时可达数百毫秒），
     // 不该占着 async 运行时的工作线程
-    tauri::async_runtime::spawn_blocking(move || {
+    run_blocking("打开任务失败", move || {
         let shown = path.display().to_string();
         tracing::info!(path = %shown, "在浏览器中打开（交系统默认程序）");
         tauri_plugin_opener::open_path(path, None::<&str>).map_err(|err| {
@@ -275,8 +135,7 @@ pub async fn open_in_browser(path: PathBuf) -> AppResult<()> {
             AppError::native(format!("交系统默认程序打开失败：{err}"))
         })
     })
-    .await
-    .map_err(|err| AppError::native(format!("打开任务失败：{err}")))?
+    .await?
 }
 
 /// 分配一条「临时 HTML 预览」的落点，并顺手清掉过期的旧预览。
@@ -290,9 +149,10 @@ pub async fn open_in_browser(path: PathBuf) -> AppResult<()> {
 /// `source` 是当前文档的绝对路径，只用来起名（不读、不写、不校验存在性）。
 #[tauri::command]
 pub async fn browser_preview_path(source: Option<PathBuf>) -> AppResult<PathBuf> {
-    tauri::async_runtime::spawn_blocking(move || allocate_preview_path(source.as_deref()))
-        .await
-        .map_err(|err| AppError::native(format!("分配浏览器预览路径失败：{err}")))?
+    run_blocking("分配浏览器预览路径失败", move || {
+        allocate_preview_path(source.as_deref())
+    })
+    .await?
 }
 
 /// 目标扩展名是否在白名单内（大小写不敏感）。
@@ -374,9 +234,7 @@ fn preview_file_name(source: Option<&Path>) -> String {
 /// 哈希的输入：按 Windows 语义归一化的完整路径（分隔符统一 + 大小写不敏感）。
 /// `D:/notes/a.md` 与 `D:\Notes\A.MD` 在 Windows 上是同一个文件，必须落到同一个哈希。
 fn preview_key(source: Option<&Path>) -> String {
-    source
-        .map(|path| path.to_string_lossy().replace('/', "\\").to_lowercase())
-        .unwrap_or_default()
+    source.map(normalize_win_path).unwrap_or_default()
 }
 
 /// 清洗成合法的 Windows 文件名分量并截断。
@@ -463,18 +321,6 @@ fn prune_stale_previews(dir: &Path, keep: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// 右键动词与 `--action` 取值必须一一对应（写错就是右键菜单点了没反应）。
-    #[test]
-    fn verbs_map_to_matching_actions() {
-        assert_eq!(ShellVerb::ToHtml.action().as_str(), "to-html");
-        assert_eq!(ShellVerb::ToPdf.action().as_str(), "to-pdf");
-        assert_eq!(
-            ShellVerb::ImportObsidian.action().as_str(),
-            "import-obsidian"
-        );
-        assert_eq!(ShellVerb::ShareImage.action().as_str(), "share-image");
-    }
 
     /* ── 在浏览器中打开：扩展名白名单 ─────────────────────────── */
 
@@ -833,7 +679,7 @@ mod tests {
                 "探测结果必须逐个 is_file 校验过：{editor:?}"
             );
             assert!(
-                seen.insert(normalize_for_compare(&editor.path)),
+                seen.insert(normalize_win_path(&editor.path)),
                 "同一路径出现两次：{detected:?}"
             );
             let stem = editor
@@ -953,9 +799,7 @@ mod tests {
 pub async fn open_with_dialog(path: PathBuf) -> AppResult<()> {
     ensure_markdown_source(&path)?;
 
-    tauri::async_runtime::spawn_blocking(move || open_as_dialog(&path))
-        .await
-        .map_err(|err| AppError::native(format!("「打开方式」任务失败：{err}")))?
+    run_blocking("「打开方式」任务失败", move || open_as_dialog(&path)).await?
 }
 
 /// `ShellExecuteW(nullptr, "openas", path, nullptr, nullptr, SW_SHOWNORMAL)`。
@@ -1218,9 +1062,7 @@ static EDITOR_CANDIDATES: [EditorCandidate; 7] = [
 #[tauri::command]
 pub async fn list_editors() -> AppResult<Vec<EditorApp>> {
     // 注册表 + 一串 stat + 图标提取：都是阻塞 IO，不该占 async 运行时的工作线程
-    tauri::async_runtime::spawn_blocking(|| detect_editors_with(true))
-        .await
-        .map_err(|err| AppError::native(format!("探测本机编辑器失败：{err}")))
+    run_blocking("探测本机编辑器失败", || detect_editors_with(true)).await
 }
 
 /// 用**指定**编辑器打开源文件（右键「用其他编辑器打开 ▸ Visual Studio Code」）。
@@ -1241,7 +1083,7 @@ pub async fn list_editors() -> AppResult<Vec<EditorApp>> {
 pub async fn open_in_editor(editor: PathBuf, path: PathBuf) -> AppResult<()> {
     ensure_markdown_source(&path)?;
 
-    tauri::async_runtime::spawn_blocking(move || {
+    run_blocking("拉起编辑器任务失败", move || {
         let known = detect_editors();
         if !is_known_editor(&editor, &known) {
             tracing::warn!(
@@ -1255,8 +1097,7 @@ pub async fn open_in_editor(editor: PathBuf, path: PathBuf) -> AppResult<()> {
         }
         spawn_editor(&editor, &path)
     })
-    .await
-    .map_err(|err| AppError::native(format!("拉起编辑器任务失败：{err}")))?
+    .await?
 }
 
 /// 本应用自己的 exe 名主干：探测结果里必须排除自己——
@@ -1347,7 +1188,7 @@ fn push_editor(
     if stem_is_self {
         return;
     }
-    let key = normalize_for_compare(&path);
+    let key = normalize_win_path(&path);
     if !seen.insert(key) {
         return;
     }
@@ -1716,7 +1557,7 @@ fn editor_icon_data_url(path: &Path) -> Option<String> {
         let png = encoded?;
         Some(format!(
             "data:image/png;base64,{}",
-            crate::export::encode_base64(&png)
+            crate::util::b64::encode_base64(&png)
         ))
     })();
 
@@ -1806,22 +1647,17 @@ fn lookup_well_known(candidates: &[(&str, &str)]) -> Option<PathBuf> {
     None
 }
 
-/// 按 Windows 路径语义归一化（分隔符统一 + 大小写不敏感），只用于比较。
-///
-/// 与 [`preview_key`] 同一套理由：`D:\A\Code.exe` 与 `d:/a/code.exe` 在 Windows 上是同一个文件，
-/// 白名单比对若认字节串，前端把盘符写成小写就能把自己挡在门外。
-fn normalize_for_compare(path: &Path) -> String {
-    path.to_string_lossy().replace('/', "\\").to_lowercase()
-}
-
 /// `editor` 是否确实是本次探测结果之一（[`open_in_editor`] 的白名单闸门）。
 ///
 /// 拆成独立函数是为了能单测：这条判断错了，命令就退化成「执行任意程序」。
+/// 路径比较按 Windows 语义归一化（[`crate::util::fs::normalize_win_path`]）：
+/// `D:\A\Code.exe` 与 `d:/a/code.exe` 在 Windows 上是同一个文件，
+/// 白名单比对若认字节串，前端把盘符写成小写就能把自己挡在门外。
 fn is_known_editor(editor: &Path, known: &[EditorApp]) -> bool {
-    let wanted = normalize_for_compare(editor);
+    let wanted = normalize_win_path(editor);
     known
         .iter()
-        .any(|candidate| normalize_for_compare(&candidate.path) == wanted)
+        .any(|candidate| normalize_win_path(&candidate.path) == wanted)
 }
 
 /// 目标扩展名是否是本应用支持的 Markdown（大小写不敏感）。

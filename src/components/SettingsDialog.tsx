@@ -60,6 +60,7 @@ import {
   useSettingsStore,
 } from "../stores/settings";
 import type { ExportHtmlMode, FrontmatterDisplay, ReadingWidth, Theme } from "../types";
+import { Glyph } from "./ui";
 
 /* ── 对外契约（App.tsx 按这个形状接线，与 ExportDialog / LarkSettingsDialog 同构） ── */
 
@@ -72,37 +73,14 @@ export interface SettingsDialogProps {
   readonly onOpenLark: () => void;
 }
 
-/* ── 图标（与 App/ExportDialog 同一套画法：24 视窗 / stroke 1.5 / currentColor） ── */
-
-function Glyph({
-  size = 16,
-  children,
-}: {
-  readonly size?: number;
-  readonly children: ReactNode;
-}) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.5}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-      className="shrink-0"
-    >
-      {children}
-    </svg>
-  );
-}
+/* ── 图标（骨架 Glyph 收敛在 ./ui：24 视窗 / stroke 1.5 / currentColor） ──
+   本卡的图标全都排在 flex 行里，每个用点都挂 shrink-0——原副本把类焊死在 svg 上，
+   收敛后改由用点传入，输出与原副本一致（不挂就会被 flex 压扁）。 */
 
 /** 外观分区：半明半暗的对比圆。不用太阳——太阳在同一屏里已经是「浅色」那一档的意思 */
 function IconContrast() {
   return (
-    <Glyph>
+    <Glyph className="shrink-0">
       <circle cx="12" cy="12" r="8" />
       <path d="M12 4a8 8 0 0 1 0 16Z" fill="currentColor" stroke="none" />
     </Glyph>
@@ -112,7 +90,7 @@ function IconContrast() {
 /** 阅读分区：摊开的书 */
 function IconBook() {
   return (
-    <Glyph>
+    <Glyph className="shrink-0">
       <path d="M12 6.6S10 4.6 4.5 4.6v12.8C10 17.4 12 19.4 12 19.4s2-2 7.5-2V4.6C14 4.6 12 6.6 12 6.6Z" />
       <path d="M12 6.6v12.8" />
     </Glyph>
@@ -122,7 +100,7 @@ function IconBook() {
 /** 导出与分享分区：出盒的上箭头（与 App 顶栏导出钮同一画法） */
 function IconExport() {
   return (
-    <Glyph>
+    <Glyph className="shrink-0">
       <path d="M12 15V4m0 0-3.5 3.5M12 4l3.5 3.5" />
       <path d="M4.5 15v3a2.5 2.5 0 0 0 2.5 2.5h10a2.5 2.5 0 0 0 2.5-2.5v-3" />
     </Glyph>
@@ -131,7 +109,7 @@ function IconExport() {
 
 function IconSun() {
   return (
-    <Glyph size={14}>
+    <Glyph size={14} className="shrink-0">
       <circle cx="12" cy="12" r="4" />
       <path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6" />
     </Glyph>
@@ -140,7 +118,7 @@ function IconSun() {
 
 function IconMoon() {
   return (
-    <Glyph size={14}>
+    <Glyph size={14} className="shrink-0">
       <path d="M20 14.3A8.5 8.5 0 0 1 9.7 4a8.5 8.5 0 1 0 10.3 10.3Z" />
     </Glyph>
   );
@@ -149,7 +127,7 @@ function IconMoon() {
 /** 跟随系统：显示器轮廓（与浅/深两态形成三态区分） */
 function IconMonitor() {
   return (
-    <Glyph size={14}>
+    <Glyph size={14} className="shrink-0">
       <rect x="3" y="4.5" width="18" height="12" rx="2" />
       <path d="M9 20.5h6M12 16.5v4" />
     </Glyph>

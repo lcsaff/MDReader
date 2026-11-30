@@ -31,6 +31,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{AppError, AppResult};
 use crate::settings::HtmlExportMode;
+use crate::util::b64::encode_base64;
+use crate::util::fs::{normalize_win_path, to_absolute, write_atomic_with_suffix};
+use crate::util::run_blocking;
 
 // ---------------------------------------------------------------------------
 // 前后端契约常量（前端 `src/render/htmlExport.ts` 有同名常量，改一侧必须同步）
@@ -147,12 +150,10 @@ pub async fn export_html(
     mode: HtmlExportMode,
     overwrite: bool,
 ) -> AppResult<HtmlExportResult> {
-    tauri::async_runtime::spawn_blocking(move || write_export(&payload, &output, mode, overwrite))
-        .await
-        .map_err(|err| {
-            tracing::error!(%err, "HTML 导出任务失败");
-            AppError::native(format!("HTML 导出任务失败：{err}"))
-        })?
+    run_blocking("HTML 导出任务失败", move || {
+        write_export(&payload, &output, mode, overwrite)
+    })
+    .await?
 }
 
 /// 探测目标位置是否已被占用（前端据此决定要不要弹覆盖确认框）。
@@ -164,9 +165,7 @@ pub async fn export_html_conflict(
     output: PathBuf,
     mode: HtmlExportMode,
 ) -> AppResult<HtmlExportConflict> {
-    tauri::async_runtime::spawn_blocking(move || inspect_conflict(&output, mode))
-        .await
-        .map_err(|err| AppError::native(format!("探测导出目标失败：{err}")))
+    run_blocking("探测导出目标失败", move || inspect_conflict(&output, mode)).await
 }
 
 // ---------------------------------------------------------------------------
@@ -264,7 +263,7 @@ fn write_export(
     if let Some(parent) = target.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    write_atomic(&target, html.as_bytes())?;
+    write_atomic_with_suffix(&target, html.as_bytes(), ".tmp")?;
 
     let elapsed_ms = started.elapsed().as_millis() as u64;
     tracing::info!(
@@ -287,21 +286,6 @@ fn write_export(
         missing_count: plan.missing_count,
         bytes,
     })
-}
-
-/// 先写 `<目标>.tmp` 再 rename，避免中途失败留下半截 HTML。
-fn write_atomic(target: &Path, bytes: &[u8]) -> AppResult<()> {
-    let mut tmp = target.as_os_str().to_os_string();
-    tmp.push(".tmp");
-    let tmp = PathBuf::from(tmp);
-
-    std::fs::write(&tmp, bytes)?;
-    if let Err(err) = std::fs::rename(&tmp, target) {
-        // rename 失败要把临时文件收掉，否则用户的目录里会攒出一堆 .tmp
-        let _ = std::fs::remove_file(&tmp);
-        return Err(AppError::Io(err));
-    }
-    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -380,7 +364,7 @@ fn build_replacements(
                 let data_url = format!(
                     "data:{};base64,{}",
                     mime_for(&resolved),
-                    base64_encode(&bytes)
+                    encode_base64(&bytes)
                 );
                 table.insert(asset.token.clone(), data_url);
                 asset_count += 1;
@@ -596,10 +580,7 @@ fn percent_decode(input: &str) -> Option<String> {
 
 /// 两个路径是否指向同一个文件（按 Windows 语义归一化后比较）。
 fn same_file(a: &Path, b: &Path) -> bool {
-    fn key(path: &Path) -> String {
-        path.to_string_lossy().replace('/', "\\").to_lowercase()
-    }
-    key(a) == key(b)
+    normalize_win_path(a) == normalize_win_path(b)
 }
 
 // ---------------------------------------------------------------------------
@@ -729,47 +710,6 @@ fn mime_for(path: &Path) -> &'static str {
         // 认不出就交给浏览器嗅探——比硬写一个错的 image/* 更安全
         _ => "application/octet-stream",
     }
-}
-
-/// 标准 base64（RFC 4648，带 `=` 补位）。
-///
-/// 自己写而不是引 `base64` crate：新增运行时依赖需要先向人类申请（红线 12），
-/// 而这段编码逻辑只有二十行且已被下面的官方测试向量钉死。
-fn base64_encode(bytes: &[u8]) -> String {
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-
-    for chunk in bytes.chunks(3) {
-        let b0 = chunk[0] as u32;
-        let b1 = chunk.get(1).copied().unwrap_or(0) as u32;
-        let b2 = chunk.get(2).copied().unwrap_or(0) as u32;
-        let triple = (b0 << 16) | (b1 << 8) | b2;
-
-        out.push(ALPHABET[(triple >> 18) as usize & 0x3f] as char);
-        out.push(ALPHABET[(triple >> 12) as usize & 0x3f] as char);
-        if chunk.len() > 1 {
-            out.push(ALPHABET[(triple >> 6) as usize & 0x3f] as char);
-        } else {
-            out.push('=');
-        }
-        if chunk.len() > 2 {
-            out.push(ALPHABET[triple as usize & 0x3f] as char);
-        } else {
-            out.push('=');
-        }
-    }
-    out
-}
-
-/// 相对路径按当前工作目录补全；不做 `canonicalize`——它会返回 `\\?\C:\…`
-/// 这种前缀，explorer 与前端展示都不认（与 `files.rs` 同一约定）。
-fn to_absolute(path: &Path) -> PathBuf {
-    if path.is_absolute() {
-        return path.to_path_buf();
-    }
-    std::env::current_dir()
-        .map(|cwd| cwd.join(path))
-        .unwrap_or_else(|_| path.to_path_buf())
 }
 
 // ---------------------------------------------------------------------------
@@ -966,21 +906,7 @@ mod tests {
         assert_eq!(out, html);
     }
 
-    /* ── base64 / MIME ───────────────────────────────────────── */
-
-    /// RFC 4648 第 10 节的官方测试向量。
-    #[test]
-    fn encodes_base64_per_rfc4648() {
-        assert_eq!(base64_encode(b""), "");
-        assert_eq!(base64_encode(b"f"), "Zg==");
-        assert_eq!(base64_encode(b"fo"), "Zm8=");
-        assert_eq!(base64_encode(b"foo"), "Zm9v");
-        assert_eq!(base64_encode(b"foob"), "Zm9vYg==");
-        assert_eq!(base64_encode(b"fooba"), "Zm9vYmE=");
-        assert_eq!(base64_encode(b"foobar"), "Zm9vYmFy");
-        // 高位字节不能被符号扩展成负数
-        assert_eq!(base64_encode(&[0xff, 0xfe, 0xfd]), "//79");
-    }
+    /* ── MIME ────────────────────────────────────────────────── */
 
     #[test]
     fn maps_mime_by_extension_case_insensitively() {

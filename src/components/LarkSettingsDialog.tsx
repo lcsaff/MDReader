@@ -19,9 +19,9 @@
  * ipc.ts 也已封装齐全，再包一层注入只是多一份会漂移的契约。
  *
  * 【职责边界】
- *   本文件   凭据表单 + 保存/测试/解除三个动作 + 结果就地反馈；
- *   App.tsx  从哪儿唤起（设置入口）、Esc 语义链、以及拿 onDone 回传的状态去决定
- *            「导入飞书」那个入口该亮还是该灰；
+ *   本文件   凭据表单 + 保存/测试/解除三个动作 + 结果就地反馈 + 状态回读；
+ *   App.tsx  从哪儿唤起（设置入口）与 Esc 语义链（「导入飞书」入口的可用性判据
+ *            等入口落地后再接线，凭据状态只在本卡内展示）；
  *   ipc.ts   save/status/clear/test 四个命令的封装。
  * 结果**不走 toast**：卡片不会因为保存成功而关闭（多数人保存完紧接着就要测一次连接），
  * 反馈就该留在卡里，跟着表单一起看。
@@ -47,7 +47,6 @@ import {
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
-  type ReactNode,
 } from "react";
 
 import { t } from "../i18n/zh-CN";
@@ -59,6 +58,7 @@ import {
 } from "../services/ipc";
 import { describeError } from "../stores/fileSession";
 import type { LarkCredentialStatus } from "../types";
+import { Glyph, MicroSpinner } from "./ui";
 
 /* ── 对外契约（App.tsx 按这个形状接线，与 ExportDialog 同构） ── */
 
@@ -69,12 +69,6 @@ export interface LarkSettingsDialogProps {
    */
   readonly onBusyChange: (busy: boolean) => void;
   readonly onClose: () => void;
-  /**
-   * 凭据状态**每次发生变化**时回调（保存成功 / 解除成功 / 测试成功后各一次），
-   * 不是"关闭时结算一次"。App 拿它刷新「导入飞书」入口的可用性：
-   * 未配置时那个入口必须置灰，配好了就该当场亮起来，而不是等用户关掉这张卡。
-   */
-  readonly onDone: (status: LarkCredentialStatus) => void;
 }
 
 /* ── 内部状态（技术值，不是文案） ─────────────────────────────── */
@@ -117,25 +111,7 @@ function failureOf(error: unknown): Feedback {
   return { kind: "error", message: described.message, hint: hintForKind(described.kind) };
 }
 
-/* ── 图标（与 Export/Share/ContextMenu 同一套画法：24 视窗 / stroke 1.5 / currentColor） ── */
-
-function Glyph({ size, children }: { readonly size: number; readonly children: ReactNode }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.5}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      {children}
-    </svg>
-  );
-}
+/* ── 本卡独有的图标（骨架 Glyph 与微 spinner 收敛在 ./ui） ───── */
 
 /** 显示密钥：睁眼 */
 function IconEye() {
@@ -155,19 +131,6 @@ function IconEyeOff() {
       <path d="M9.9 9.9a2.8 2.8 0 0 0 4 4" />
       <path d="M4 4l16 16" />
     </Glyph>
-  );
-}
-
-/** 按钮内的 10px 微 spinner：颜色跟随按钮文字（与 Export/Share 同一实现） */
-function MicroSpinner() {
-  return (
-    <span
-      aria-hidden
-      className="h-2.5 w-2.5 shrink-0 animate-spin-micro rounded-full border-[1.5px]"
-      // 关键词而非色值（红线 14 禁的是裸色值）：借按钮自身的 currentColor，
-      // 主按钮反白、次按钮墨色，两种底色下都看得见
-      style={{ borderColor: "currentColor", borderTopColor: "transparent" }}
-    />
   );
 }
 
@@ -216,7 +179,7 @@ function ActionButton({
 
 /* ── 对话框本体 ─────────────────────────────────────────────── */
 
-export function LarkSettingsDialog({ onBusyChange, onClose, onDone }: LarkSettingsDialogProps) {
+export function LarkSettingsDialog({ onBusyChange, onClose }: LarkSettingsDialogProps) {
   /** null = 还没读到（首帧就是它，避免先闪一下"未配置"再跳成"已绑定"） */
   const [status, setStatus] = useState<LarkCredentialStatus | null>(null);
   /** 状态读不出来（命令未注册 / 数据目录不可读）：如实说，并给一个重试出路 */
@@ -395,8 +358,7 @@ export function LarkSettingsDialog({ onBusyChange, onClose, onDone }: LarkSettin
       setStatus(next);
       setStatusFailed(false);
     }
-    onDone(next);
-  }, [onDone]);
+  }, []);
 
   const runSave = useCallback(() => {
     run("saving", async () => {

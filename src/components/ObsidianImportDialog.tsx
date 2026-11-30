@@ -44,23 +44,19 @@ import {
 import { t } from "../i18n/zh-CN";
 import { importToVault, listVaults, openInObsidian } from "../services/ipc";
 import { describeError } from "../stores/fileSession";
-import type { ConflictPolicy, Vault } from "../types";
+import type { ConflictPolicy, Outcome, Vault } from "../types";
+import { Glyph, IconRadio, MicroSpinner, OptionRow, SLOW_HINT_MS } from "./ui";
 
-/* ── 对外契约（App.tsx 按这三个类型接线） ─────────────────────── */
+/* ── 对外契约（App.tsx 按这些类型接线） ───────────────────────── */
 
 export interface ObsidianImportRequest {
   /** 当前文档的绝对路径：后端据此读原文、扫附件（全程只读） */
   readonly sourcePath: string;
 }
 
-/**
- * 导入结局。形状与 ExportOutcome / ShareOutcome 同构，App 复用同一个 ExportToast 渲染，
- * 不必为导入再造一套提示条。`output` 是笔记在 Vault 里的绝对路径，
- * 供 toast 的「打开文件 / 打开所在文件夹」使用。
- */
-export type ObsidianImportOutcome =
-  | { readonly ok: true; readonly message: string; readonly output?: string }
-  | { readonly ok: false; readonly message: string };
+/* 导入结局收敛为共享的 `Outcome`（src/types/index.ts），App 复用同一个 ExportToast
+   渲染，不必为导入再造一套提示条。成功回传的 output 是笔记在 Vault 里的绝对路径，
+   供 toast 的「打开文件 / 打开所在文件夹」使用。 */
 
 export interface ObsidianImportDialogProps {
   readonly request: ObsidianImportRequest;
@@ -71,13 +67,10 @@ export interface ObsidianImportDialogProps {
    */
   readonly onBusyChange: (busy: boolean) => void;
   readonly onClose: () => void;
-  readonly onDone: (outcome: ObsidianImportOutcome) => void;
+  readonly onDone: (outcome: Outcome) => void;
 }
 
 /* ── 常量（技术值，不是文案） ─────────────────────────────────── */
-
-/** 超过这个时长才显示进度说明（DG 6.6：>2s 追加提示，避免"点了没反应"） */
-const SLOW_HINT_MS = 2000;
 
 /** Vault 枚举的三态：加载中 / 读失败 / 已就绪（空数组 = 没装 Obsidian，属就绪） */
 type LoadPhase = "loading" | "failed" | "ready";
@@ -110,45 +103,7 @@ function joinVaultPath(vaultPath: string, relativePath: string): string {
   return `${root}\\${relativePath.replace(/\//g, "\\")}`;
 }
 
-/* ── 图标（与 ExportDialog/ShareDialog 同一套画法：24 视窗 / stroke 1.5 / currentColor） ── */
-
-function Glyph({ size, children }: { readonly size: number; readonly children: ReactNode }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.5}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      {children}
-    </svg>
-  );
-}
-
-/** 单选：选中时圆心实心点（与导出对话框同一画法） */
-function IconRadio({ checked }: { readonly checked: boolean }) {
-  return (
-    <Glyph size={16}>
-      <circle cx="12" cy="12" r="8" />
-      {checked ? <circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none" /> : null}
-    </Glyph>
-  );
-}
-
-/** 复选：方框 + 对勾 */
-function IconCheckbox({ checked }: { readonly checked: boolean }) {
-  return (
-    <Glyph size={16}>
-      <rect x="4" y="4" width="16" height="16" rx="4" />
-      {checked ? <path d="m8 12.3 2.8 2.8L16.2 9.5" /> : null}
-    </Glyph>
-  );
-}
+/* ── 本卡独有的图标（骨架 Glyph 与选项标记收敛在 ./ui） ───────── */
 
 /** 警示：三角感叹号。覆盖策略那条警告靠它一眼可辨，而不只是把字染成 warn 色 */
 function IconWarn() {
@@ -157,62 +112,6 @@ function IconWarn() {
       <path d="M12 4.8 20.2 19H3.8L12 4.8Z" />
       <path d="M12 10v3.6M12 16.4h.01" />
     </Glyph>
-  );
-}
-
-/** 按钮内的 10px 微 spinner：颜色跟随按钮文字（与 ExportDialog 同一实现） */
-function MicroSpinner() {
-  return (
-    <span
-      aria-hidden
-      className="h-2.5 w-2.5 shrink-0 animate-spin-micro rounded-full border-[1.5px]"
-      // 关键词而非色值（红线 14 禁的是裸色值）：借按钮自身的 currentColor
-      style={{ borderColor: "currentColor", borderTopColor: "transparent" }}
-    />
-  );
-}
-
-/* ── 选项行 ─────────────────────────────────────────────────── */
-
-interface OptionRowProps {
-  readonly role: "radio" | "checkbox";
-  readonly checked: boolean;
-  readonly label: string;
-  readonly hint?: string;
-  readonly disabled: boolean;
-  readonly onSelect: () => void;
-}
-
-/**
- * 一行可选项：左侧 16px 标记槽 + 主文案 + 一行淡字说明。
- * 用 button + role 而非原生 input：原生控件带浏览器默认外观与聚焦环，
- * 和本项目"反馈只换背景色"的语言对不上；语义靠 role/aria-checked 补齐。
- */
-function OptionRow({ role, checked, label, hint, disabled, onSelect }: OptionRowProps) {
-  return (
-    <button
-      type="button"
-      role={role}
-      aria-checked={checked}
-      aria-disabled={disabled ? true : undefined}
-      onClick={disabled ? undefined : onSelect}
-      className={`flex w-full items-start gap-2 rounded-row px-2 py-1.5 text-left ${
-        disabled ? "cursor-default opacity-40" : "hover:bg-hover"
-      }`}
-    >
-      <span
-        aria-hidden
-        className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center ${
-          checked ? "text-primary" : "text-tertiary"
-        }`}
-      >
-        {role === "radio" ? <IconRadio checked={checked} /> : <IconCheckbox checked={checked} />}
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block text-ui text-primary">{label}</span>
-        {hint === undefined ? null : <span className="block text-ui-xs text-tertiary">{hint}</span>}
-      </span>
-    </button>
   );
 }
 

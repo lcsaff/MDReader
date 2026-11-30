@@ -29,24 +29,18 @@
 import { t } from "../i18n/zh-CN";
 import { renderMarkdown } from "./preview";
 import type { FileEncoding, FrontmatterDisplay, ResolvedTheme } from "../types";
-
-/* ── 前后端契约常量（Rust `export_html.rs` 有同名常量，改一侧必须同步另一侧） ── */
-
-/**
- * 本地图片占位 token 的协议前缀。
- *
- * 为什么用「假协议 + 序号」而不是把绝对路径直接写进 src：
- *   ① Rust 侧只需按**整串相等**做字符串替换，不必在后端解析 HTML（解析 HTML
- *      是导出功能的第二大 bug 源，仅次于路径重写本身）；
- *   ② 万一某张图替换失败，浏览器只会当成一个无法识别的协议、显示 alt 文本，
- *      而不是把用户的本机绝对路径明晃晃地印在页面里。
- */
-export const ASSET_TOKEN_SCHEME = "mdnaonao-asset";
-
-/** 生成第 index 张本地图片的占位 token（与 Rust 的 `asset_token()` 逐字一致） */
-export function assetToken(index: number): string {
-  return `${ASSET_TOKEN_SCHEME}://${index}`;
-}
+import {
+  absolutizeCssUrls,
+  CSS_URL_RE,
+  escapeHtml,
+  type CssUrlPolicy,
+} from "../utils/dom";
+import {
+  extractLocalAssets,
+  restoreExternalImages,
+  stripCodeBlockChrome,
+} from "../utils/renderPost";
+import { createRenderStage } from "../utils/renderStage";
 
 /* ── 调参常量 ──────────────────────────────────────────────── */
 
@@ -75,13 +69,6 @@ const CSS_ASSET_BUDGET_BYTES = 4 * 1024 * 1024;
  * 留着既误导人（看起来像外链），也会让离线打开时多几次无谓的请求。
  */
 const CSS_ASSET_UNAVAILABLE = "about:invalid";
-
-/**
- * `enhanceCodeBlocks` 给代码块套的壳标记（preview.ts 的 `CODE_WRAP_MARKER`，未导出）。
- * 导出件里没有 hover，也没有剪贴板，那层壳与工具条一并摘掉。
- * 契约：preview.ts 改这个字面量时本处必须同步。
- */
-const CODE_BLOCK_MARKER = "data-code-block";
 
 /** 渲染期留下的中间态属性，导出前一律清掉（`data-mermaid-source` 会整段复制图表原文） */
 const TRANSIENT_ATTRS = ["data-mermaid-source", "data-purified", "data-render-error"];
@@ -128,133 +115,12 @@ export interface BuildHtmlExportOptions {
 }
 
 /* ── 1. 离屏舞台 ───────────────────────────────────────────── */
-
-interface ExportStage {
-  /** 正文容器：类名与 data 属性与 App.tsx 的阅读区逐一对齐 */
-  readonly host: HTMLDivElement;
-  readonly dispose: () => void;
-}
-
-/**
- * 建一个与阅读区同构的离屏容器。
- *
- * 三层结构与 App.tsx 一致：外层挂列宽档与排版变量，内层是正文容器。
- * renderMarkdown 会按 `host.clientWidth` 建自己的测量舞台，所以这里的宽度
- * 必须是**内容宽度**（外层 812 − padding 32×2 = 748，正好等于 --md-reading-w）。
- *
- * `visibility:hidden` 而非 `display:none`：后者没有布局盒，Mermaid 的 getBBox()
- * 与 KaTeX 的宽度测量会全部拿到 0（preview.ts 的 createRenderStage 同理）。
- */
-function createExportStage(): ExportStage {
-  const stage = document.createElement("div");
-  stage.setAttribute("data-html-export-stage", "true");
-  stage.setAttribute("aria-hidden", "true");
-  stage.style.cssText = [
-    "position:absolute",
-    "left:0",
-    "top:0",
-    `width:${EXPORT_STAGE_WIDTH}px`,
-    "height:0",
-    "overflow:hidden",
-    "visibility:hidden",
-    "pointer-events:none",
-    "z-index:-1",
-  ].join(";");
-
-  const column = document.createElement("div");
-  column.setAttribute("data-reading-width", EXPORT_READING_WIDTH);
-  column.setAttribute("data-code-wrap", "on");
-  column.style.setProperty("--md-reading-font", EXPORT_READING_FONT);
-  column.style.setProperty("--md-zoom", EXPORT_ZOOM);
-
-  const host = document.createElement("div");
-  host.className = "markdown-body md-content vditor-reset vditor-reset--anchor";
-  // 与真实阅读区一样在正文层再挂一份：renderMarkdown 的测量舞台只镜像 host 自身
-  host.setAttribute("data-code-wrap", "on");
-  host.style.setProperty("--md-reading-font", EXPORT_READING_FONT);
-  host.style.setProperty("--md-zoom", EXPORT_ZOOM);
-
-  column.appendChild(host);
-  stage.appendChild(column);
-  document.body.appendChild(stage);
-
-  return {
-    host,
-    dispose: () => {
-      stage.remove();
-    },
-  };
-}
+/* 骨架收敛在 utils/renderStage.ts；本链参数见 buildHtmlExport 的调用点
+   （三层结构、内容宽度 = 外层 812 − padding 32×2 = 748，正好等于 --md-reading-w）。 */
 
 /* ── 2. 正文后处理（导出件不需要的交互件 + 图片换 token） ───── */
-
-/**
- * 摘掉代码块的 hover 工具条与外壳，把 `<pre>` 还原到原位。
- * 导出件里既没有 hover 也没有剪贴板权限，留着只会是一坨点不动的死按钮。
- */
-function stripCodeBlockChrome(host: HTMLElement): void {
-  for (const wrapper of Array.from(host.querySelectorAll<HTMLElement>(`[${CODE_BLOCK_MARKER}]`))) {
-    const pre = wrapper.querySelector("pre");
-    if (pre === null) {
-      wrapper.remove();
-      continue;
-    }
-    wrapper.replaceWith(pre);
-  }
-}
-
-/**
- * 外链图片：把「点击加载」占位块换回真正的 `<img>`。
- *
- * 红线 4 约束的是**本应用运行时**不得擅自发起外部请求；导出件是一份交给别人的文档，
- * 里面留一个点不动的占位块才是真的丢信息。加载与否由打开导出件的那个浏览器决定，
- * 与本应用的网络行为无关。`referrerpolicy=no-referrer` 一并带上，别把来路泄出去。
- */
-function restoreExternalImages(host: HTMLElement): void {
-  for (const placeholder of Array.from(host.querySelectorAll<HTMLElement>("[data-external-image]"))) {
-    const source = placeholder.getAttribute("data-external-image") ?? "";
-    if (source === "") {
-      placeholder.remove();
-      continue;
-    }
-    const image = document.createElement("img");
-    image.setAttribute("src", source);
-    image.setAttribute("referrerpolicy", "no-referrer");
-    // 占位块没有留存 alt（preview.ts 未记录），这里只能退回空 alt；
-    // 交付说明里已请求渲染层补 `data-external-alt`，补上后此处直接取用即可
-    image.setAttribute("alt", placeholder.getAttribute("data-external-alt") ?? "");
-    placeholder.replaceWith(image);
-  }
-}
-
-/**
- * 本地图片 → 占位 token，并收集「token ↔ 绝对路径」清单。
- *
- * 同一张图在文中出现多次时共用一个 token：Rust 侧因此只读一次盘、只拷一份文件，
- * 单文件模式下也不会把同一段 base64 塞进文档两遍（大图重复出现时体积差好几倍）。
- */
-function extractLocalAssets(host: HTMLElement): HtmlExportAsset[] {
-  const assets: HtmlExportAsset[] = [];
-  const tokenByPath = new Map<string, string>();
-
-  for (const image of Array.from(host.querySelectorAll<HTMLImageElement>("img[data-local-path]"))) {
-    const path = image.getAttribute("data-local-path") ?? "";
-    image.removeAttribute("data-local-path");
-    image.removeAttribute("data-preview-image");
-    image.removeAttribute("loading");
-    if (path === "") {
-      continue;
-    }
-    let token = tokenByPath.get(path);
-    if (token === undefined) {
-      token = assetToken(assets.length);
-      tokenByPath.set(path, token);
-      assets.push({ token, path });
-    }
-    image.setAttribute("src", token);
-  }
-  return assets;
-}
+/* stripCodeBlockChrome / restoreExternalImages / extractLocalAssets
+   已收敛到 utils/renderPost.ts（与分享链共用，差异见那边 doc）。 */
 
 /** 清掉渲染期的中间态属性（体积 + 观感，二者都不该带进交付物） */
 function stripTransientAttrs(host: HTMLElement): void {
@@ -275,9 +141,6 @@ interface CssChunk {
   /** 读不到时的兜底来源；内联 <style> 没有 href，只能放弃 */
   href: string | null;
 }
-
-/** `url(...)`：三种引号形态一网打尽；括号内不含 `)` 是 CSS 的既有约束 */
-const CSS_URL_RE = /url\(\s*(["']?)([^"')]*)\1\s*\)/g;
 
 /** 无需（也无法）内联的地址：数据 URI、SVG 片段引用、内存对象 */
 const CSS_URL_PASSTHROUGH_RE = /^(?:data:|blob:|about:|#)/i;
@@ -347,20 +210,14 @@ function collectSheet(sheet: CSSStyleSheet, chunks: CssChunk[]): void {
   }
 }
 
-/** 把 chunk 里的相对 `url()` 就地换成绝对地址（各表按自己的 href 解析） */
-function absolutizeUrls(chunk: CssChunk & { css: string }): string {
-  return chunk.css.replace(CSS_URL_RE, (whole, _quote: string, raw: string) => {
-    const target = raw.trim();
-    if (target === "" || CSS_URL_PASSTHROUGH_RE.test(target)) {
-      return whole;
-    }
-    try {
-      return `url("${new URL(target, chunk.base).href}")`;
-    } catch {
-      return whole;
-    }
-  });
-}
+/** HTML 导出链的 url() 改写策略：只放行 data:/blob:/about:/#、裁空白、统一双引号。
+ *  与打印模板的差异是刻意的，勿互相抄（见 `utils/dom.ts` 的 `CssUrlPolicy`）。
+ *  调用时 `baseUrl` 传各表自己的 `chunk.base`（相对地址按所在表解析）。 */
+const EXPORT_CSS_URL_POLICY: CssUrlPolicy = {
+  passthrough: CSS_URL_PASSTHROUGH_RE,
+  trimReference: true,
+  forceDoubleQuotes: true,
+};
 
 /** ArrayBuffer → base64（分片处理：一次性 apply 几百 KB 会爆调用栈） */
 function bytesToBase64(buffer: ArrayBuffer): string {
@@ -465,7 +322,7 @@ async function collectInlineStyles(inlineFonts: boolean): Promise<string> {
   const filled = await Promise.all(
     chunks.map(async (chunk): Promise<string> => {
       if (chunk.css !== null) {
-        return absolutizeUrls({ ...chunk, css: chunk.css });
+        return absolutizeCssUrls(chunk.css, chunk.base, EXPORT_CSS_URL_POLICY);
       }
       if (chunk.href === null) {
         return "";
@@ -475,7 +332,7 @@ async function collectInlineStyles(inlineFonts: boolean): Promise<string> {
         if (!response.ok) {
           throw new Error(`HTTP ${response.status}`);
         }
-        return absolutizeUrls({ ...chunk, css: await response.text() });
+        return absolutizeCssUrls(await response.text(), chunk.base, EXPORT_CSS_URL_POLICY);
       } catch (error) {
         console.warn("[htmlExport] failed to fetch stylesheet", chunk.href, error);
         return "";
@@ -550,18 +407,6 @@ body {
 
 /* ── 5. 文档组装 ───────────────────────────────────────────── */
 
-const HTML_ESCAPE: Record<string, string | undefined> = {
-  "&": "&amp;",
-  "<": "&lt;",
-  ">": "&gt;",
-  '"': "&quot;",
-  "'": "&#39;",
-};
-
-function escapeHtml(text: string): string {
-  return text.replace(/[&<>"']/g, (char) => HTML_ESCAPE[char] ?? char);
-}
-
 /**
  * 让一段任意文本能安全地待在 `<style>` 里。
  *
@@ -579,14 +424,14 @@ function buildDocument(params: {
   styles: string;
   body: string;
 }): string {
-  const title = escapeHtml(params.title.trim() === "" ? t.app.name : params.title.trim());
+  const title = escapeHtml(params.title.trim() === "" ? t.app.name : params.title.trim(), true);
   return [
     "<!doctype html>",
     `<html lang="zh-CN" data-theme="${params.theme}">`,
     "<head>",
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
-    `<meta name="generator" content="${escapeHtml(t.app.name)}">`,
+    `<meta name="generator" content="${escapeHtml(t.app.name, true)}">`,
     `<title>${title}</title>`,
     `<style>${fenceStyleContent(params.styles)}</style>`,
     `<style>${fenceStyleContent(EXPORT_SHELL_CSS)}</style>`,
@@ -621,7 +466,18 @@ export async function buildHtmlExport(
   options: BuildHtmlExportOptions,
 ): Promise<HtmlExportPayload> {
   const theme: ResolvedTheme = options.theme ?? "light";
-  const stage = createExportStage();
+  const stage = createRenderStage({
+    marker: "html-export",
+    width: EXPORT_STAGE_WIDTH,
+    column: {
+      attrs: { "data-reading-width": EXPORT_READING_WIDTH, "data-code-wrap": "on" },
+      css: { "--md-reading-font": EXPORT_READING_FONT, "--md-zoom": EXPORT_ZOOM },
+    },
+    hostClassName: "markdown-body md-content vditor-reset vditor-reset--anchor",
+    // 与真实阅读区一样在正文层再挂一份：renderMarkdown 的测量舞台只镜像 host 自身
+    hostAttrs: { "data-code-wrap": "on" },
+    hostCss: { "--md-reading-font": EXPORT_READING_FONT, "--md-zoom": EXPORT_ZOOM },
+  });
 
   try {
     const rendered = await renderMarkdown({

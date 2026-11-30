@@ -89,7 +89,6 @@ import {
   ExportToast,
   runHtmlExport,
   type ExportKind,
-  type ExportOutcome,
   type ExportRequest,
   type ExportToastAction,
   type ExportToastState,
@@ -104,14 +103,12 @@ import { LarkSettingsDialog } from "./components/LarkSettingsDialog";
 import { SettingsDialog } from "./components/SettingsDialog";
 import {
   ObsidianImportDialog,
-  type ObsidianImportOutcome,
   type ObsidianImportRequest,
 } from "./components/ObsidianImportDialog";
 import { ResizeHandle } from "./components/ResizeHandle";
 import {
   ShareDialog,
   type ShareBackend,
-  type ShareOutcome,
   type ShareRequest,
 } from "./components/ShareDialog";
 import {
@@ -126,6 +123,7 @@ import {
   type LinkTarget,
   type EditorApp,
 } from "./components/contextMenuItems";
+import { Glyph } from "./components/ui";
 import { t } from "./i18n/zh-CN";
 import { renderMarkdown, resolveLocalPath } from "./render/preview";
 import {
@@ -153,6 +151,7 @@ import {
   printDocument,
   revealInExplorer,
   saveFileDialog,
+  SUPPORTED_EXTENSIONS,
   windowClose,
   windowIsMaximized,
   windowMinimize,
@@ -192,8 +191,8 @@ import { useUiStateStore } from "./stores/uiState";
 import {
   ENCODING_LABEL,
   type DirChild,
-  type LarkCredentialStatus,
   type OutlineNode,
+  type Outcome,
   type ReadingWidth,
   type RecentFile,
   type ScrollAnchor,
@@ -202,9 +201,6 @@ import {
 } from "./types";
 
 /* ── 常量（技术值，不是文案） ─────────────────────────────────── */
-
-/** 与 tauri.conf.json 的 bundle.fileAssociations.ext / Rust SUPPORTED_EXTENSIONS 保持一致 */
-const SUPPORTED_EXTENSIONS = ["md", "markdown", "mdown", "mkd", "mkdn"] as const;
 
 /** 大纲跳转的滚动时长：阅读区唯一允许的滚动动画（军规 1 / DG 6.3） */
 const OUTLINE_SCROLL_MS = 250;
@@ -237,17 +233,6 @@ const NOTICE_AUTO_DISMISS_MS = 4000;
 const EXTERNAL_HREF_RE = /^https?:\/\//i;
 /** 盘符绝对路径 / UNC：不再以当前文档目录为基准解析 */
 const ABSOLUTE_PATH_RE = /^(?:[a-zA-Z]:[\\/]|\\\\)/;
-
-/* ── M3 各卡的结果（M2 的 ExportOutcome 同形） ───────────────── */
-
-/**
- * ShareOutcome 与 ObsidianImportOutcome 的公共形状。
- * 三张卡（导出 / 分享 / 导入 Obsidian）的结局本就同构，收敛成一个类型后
- * 结果 toast 只需写一份实现（见 pushOutcomeToast）。
- */
-type OutputOutcome =
-  | { readonly ok: true; readonly message: string; readonly output?: string }
-  | { readonly ok: false; readonly message: string };
 
 /* ── 分享面板注入的后端能力（M3） ───────────────────────────── */
 
@@ -809,36 +794,14 @@ interface ContextMenuState {
   readonly items: readonly MenuNode[];
 }
 
-/* ── 图标：内联手绘，不引依赖。三档尺寸 16/14/12，描边 1.5，色用 currentColor ── */
+/* ── 图标：内联手绘，不引依赖。三档尺寸 16/14/12，描边 1.5，色用 currentColor。
+      骨架 Glyph 收敛在 components/ui（24 视窗 / stroke 1.5 / currentColor） ── */
 
 type IconSize = 12 | 14 | 16;
 
 interface IconProps {
   readonly size?: IconSize;
   readonly className?: string;
-}
-
-function Glyph({
-  size = 16,
-  className,
-  children,
-}: IconProps & { readonly children: ReactNode }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.5}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-      className={className}
-    >
-      {children}
-    </svg>
-  );
 }
 
 /** 折叠 / 展开左栏：面板轮廓 + 分栏线，比汉堡更贴合语义 */
@@ -2770,7 +2733,7 @@ export default function App() {
    * 三件套（state + openRef + busyRef）与导出卡完全同构，理由也一样：
    * Esc 的全局监听不能因为面板开合而重挂，而「进行中」必须能在监听里被读到——
    * 长图生成要跑好几秒且后端停不下来，此时关掉面板只会丢掉唯一的进度反馈。
-   * 结果不另起 toast：ShareOutcome 与 ExportOutcome 同形，共用 ExportToast 那一条。
+   * 结果不另起 toast：结局与导出同形（Outcome），共用 ExportToast 那一条。
    */
   const [shareRequest, setShareRequest] = useState<ShareRequest | null>(null);
   const shareOpenRef = useRef(false);
@@ -3388,7 +3351,7 @@ export default function App() {
    * 目前只授权了 .md 五个扩展名，产物是 .html/.pdf，这条退路因此不是纯理论。）
    */
   const handleExportDone = useCallback(
-    (outcome: ExportOutcome) => {
+    (outcome: Outcome) => {
       closeExportDialog();
 
       if (!outcome.ok) {
@@ -3400,7 +3363,9 @@ export default function App() {
         return;
       }
 
-      const output = outcome.output;
+      // 导出成功的产物路径必在（见 ExportDialog 的 onDone 构造）；结局收敛成
+      // Outcome 后「成功」对分享/导入那两支才可缺 output，这里按导出契约收窄
+      const output = outcome.output as string;
       const reveal = (): void => {
         void revealInExplorer(output).catch((error: unknown) => {
           console.warn("[app] reveal export output failed", error);
@@ -3425,7 +3390,7 @@ export default function App() {
   /* ── M3 三张卡共用的结果 toast ── */
 
   /**
-   * 分享 / 导入 Obsidian 的结局 → 一条 toast（两者的 Outcome 与 ExportOutcome 同形，
+   * 分享 / 导入 Obsidian 的结局 → 一条 toast（两者的结局与导出同为 Outcome，
    * 所以复用同一个 ExportToast，不另造第二套提示条）。
    *
    *   有 output（另存长图、导入 Obsidian）→ 给「打开文件 / 打开所在文件夹」两个动作；
@@ -3436,7 +3401,7 @@ export default function App() {
    * 再前缀一次会变成「分享失败：分享失败」。有具体原因（AppError 的中文 message）才加。
    */
   const pushOutcomeToast = useCallback(
-    (outcome: OutputOutcome, failedPrefix: string) => {
+    (outcome: Outcome, failedPrefix: string) => {
       if (!outcome.ok) {
         pushExportToast(
           "danger",
@@ -3448,9 +3413,12 @@ export default function App() {
         return;
       }
 
+      // 分享 / 导入的成功必带一句面向用户的话（见两个面板的 onDone 构造）；
+      // 收敛成 Outcome 后导出成功那支的 message 可缺，这里按分享/导入契约收窄
+      const message = outcome.message as string;
       const output = outcome.output;
       if (output === undefined) {
-        pushExportToast("success", outcome.message, []);
+        pushExportToast("success", message, []);
         return;
       }
 
@@ -3459,7 +3427,7 @@ export default function App() {
           console.warn("[app] reveal outcome output failed", error);
         });
       };
-      pushExportToast("success", outcome.message, [
+      pushExportToast("success", message, [
         {
           label: t.exportDialog.openFile,
           run: () => {
@@ -3507,7 +3475,7 @@ export default function App() {
 
   /** 分享结束：关卡 + 出 toast（「另存长图…」带产物，复制类不带，见 pushOutcomeToast） */
   const handleShareDone = useCallback(
-    (outcome: ShareOutcome) => {
+    (outcome: Outcome) => {
       closeShareDialog();
       pushOutcomeToast(outcome, t.shareDialog.failed);
     },
@@ -3543,7 +3511,7 @@ export default function App() {
    * 比一句「已导入」有用得多。
    */
   const handleObsidianDone = useCallback(
-    (outcome: ObsidianImportOutcome) => {
+    (outcome: Outcome) => {
       closeObsidianDialog();
       pushOutcomeToast(outcome, t.obsidianDialog.failed);
     },
@@ -3633,18 +3601,6 @@ export default function App() {
 
   const handleLarkSettingsBusy = useCallback((busy: boolean) => {
     larkSettingsBusyRef.current = busy;
-  }, []);
-
-  /**
-   * 凭据状态变化（保存 / 解除 / 测试各回调一次）。
-   *
-   * **当前刻意什么都不做**：卡片自己已经把状态显示在界面上，而 App 这边还没有任何
-   * 需要据此开关的入口——「分享 ▸ 飞书」走的是富文本粘贴那条（不需要凭据），
-   * `importToLark` 那条 API 通道尚无菜单项。攒一份没人读的镜像状态只会变成误导性的死代码。
-   * 等「导入飞书云文档」入口落地，把它接到那个入口的 disabled 判据上即可。
-   */
-  const handleLarkStatus = useCallback((_status: LarkCredentialStatus) => {
-    // 见上：暂无消费方，刻意留空而不是存一份没人读的状态
   }, []);
 
   /**
@@ -4769,7 +4725,6 @@ export default function App() {
         <LarkSettingsDialog
           onBusyChange={handleLarkSettingsBusy}
           onClose={closeLarkSettings}
-          onDone={handleLarkStatus}
         />
       ) : null}
 

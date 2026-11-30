@@ -42,7 +42,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use clap::{Parser, ValueEnum};
+use clap::{CommandFactory, FromArgMatches, Parser, ValueEnum};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -133,7 +133,6 @@ impl fmt::Display for Action {
 #[derive(Debug, Clone, Parser)]
 #[command(
     name = "mdnaonao",
-    version,
     about = "MDNaonao —— Windows 轻量 Markdown 查看器（严格只读）"
 )]
 pub struct Cli {
@@ -151,8 +150,18 @@ pub struct Cli {
 }
 
 /// 解析一份完整 argv（含 argv[0] 可执行文件路径）。
-pub fn parse(argv: &[String]) -> AppResult<Cli> {
-    Cli::try_parse_from(argv).map_err(|err| AppError::config(err.to_string()))
+///
+/// `app_version` 只喂给 `--version` 输出。版本号唯一源 = `tauri.conf.json`，
+/// 由调用方从 `app.package_info().version` 取——clap 派生的 `version` 属性取的是
+/// `CARGO_PKG_VERSION`，而 Cargo.toml 不写 version（恒为 0.0.0 占位），不能用；
+/// 与其让 `--version` 打印 0.0.0 撒谎，不如把真版本从唯一源一路传进来。
+/// 单测里传任意占位即可（解析逻辑与版本无关）。
+pub fn parse(argv: &[String], app_version: &str) -> AppResult<Cli> {
+    let matches = Cli::command()
+        .version(app_version.to_string())
+        .try_get_matches_from(argv)
+        .map_err(|err| AppError::config(err.to_string()))?;
+    Cli::from_arg_matches(&matches).map_err(|err| AppError::config(err.to_string()))
 }
 
 /// 取当前进程的 argv（`std::env::args()` 遇到非 UTF-8 参数会 panic，故走 `args_os` + lossy）。
@@ -345,7 +354,7 @@ pub fn handle_first_instance(app: &AppHandle) -> AppResult<()> {
         .map(|path| path.to_string_lossy().into_owned())
         .unwrap_or_default();
 
-    match parse(&argv) {
+    match parse(&argv, &app.package_info().version.to_string()) {
         Ok(cli) => {
             tracing::info!(?cli, %cwd, "冷启动命令行解析完成");
             let action = cli.action;
@@ -376,7 +385,7 @@ pub fn handle_first_instance(app: &AppHandle) -> AppResult<()> {
 /// 否则「右键转 PDF」会顺手关掉用户正在读的窗口。
 pub fn handle_second_instance(app: &AppHandle, argv: Vec<String>, cwd: String) {
     tracing::info!(?argv, cwd = %cwd, "收到第二实例参数");
-    match parse(&argv) {
+    match parse(&argv, &app.package_info().version.to_string()) {
         Ok(cli) => {
             let action = cli.action;
             if let Err(err) = dispatch(app, cli, &cwd, DispatchOrigin::SecondInstance) {
@@ -826,7 +835,7 @@ mod tests {
     #[test]
     fn parses_bare_file_path() {
         let argv = vec!["mdnaonao.exe".to_string(), "D:\\doc\\a.md".to_string()];
-        let cli = parse(&argv).expect("应解析成功");
+        let cli = parse(&argv, "0.0.0").expect("应解析成功");
         assert_eq!(cli.action, Action::Open);
         assert_eq!(cli.file, Some(PathBuf::from("D:\\doc\\a.md")));
     }
@@ -840,7 +849,7 @@ mod tests {
             "to-html".to_string(),
             "a.md".to_string(),
         ];
-        let cli = parse(&argv).expect("应解析成功");
+        let cli = parse(&argv, "0.0.0").expect("应解析成功");
         assert_eq!(cli.action, Action::ToHtml);
         assert!(cli.action.is_headless());
     }
@@ -859,7 +868,7 @@ mod tests {
                 format!("--action={raw}"),
                 "a.md".to_string(),
             ];
-            let cli = parse(&argv).unwrap_or_else(|err| panic!("{raw} 应解析成功：{err}"));
+            let cli = parse(&argv, "0.0.0").unwrap_or_else(|err| panic!("{raw} 应解析成功：{err}"));
             assert_eq!(cli.action, expected, "{raw}");
         }
     }
