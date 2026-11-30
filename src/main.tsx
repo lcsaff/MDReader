@@ -24,8 +24,10 @@ import "./styles/index.css";
 // 它媒体查询里跟系统走的取值（含默认白底），调换顺序 = 深色主题翻车。
 import "github-markdown-css/github-markdown.css";
 // 渲染主题桥接（三套，按 data-md-style 隔离；github 基底之后、共享层之前）。
-// reading/modern 基底由 scripts/fetch-themes.mjs 产出，Task 5/6 落地；此处先引 github。
+// reading/modern 基底由 scripts/fetch-themes.mjs 产出（reading 已落地，modern 待 Task 6）。
 import "./styles/themes/github.css";
+import "./styles/themes/reading/base.css";
+import "./styles/themes/reading.css";
 // 正文增量与变量桥（DG 5.4）：必须最后引入（顺序契约见上）
 import "./styles/markdown.css";
 

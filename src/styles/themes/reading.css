@@ -1,0 +1,33 @@
+/**
+ * 渲染主题 B「阅读风」桥接 + 增量 —— 衬线标题、暖色纸感、宽松行距（Typora/Medium 气质）。
+ * 选择器由 postcss themePrefixer 加 [data-md-style="reading"] 前缀。
+ * 变量桥把基底的取值指到 tokens.css 的 --md-*（深浅收敛在 tokens 第 2 层）。
+ * 基底 reading/base.css 由 scripts/fetch-themes.mjs 产出（去外链，字体走系统衬线栈）。
+ */
+.markdown-body {
+  /* 衬线栈：不引外链 webfont（红线 8），无则回退 serif。
+     基底（blubook）不设字体变量、把字体直接写死在 body/p 上，
+     故由本桥自建字体变量，并由下面几条规则实际消费（继承链要从这里起步）。 */
+  --fontStack-serif: Georgia, "思源宋体", "Source Han Serif SC", "Noto Serif SC",
+    "Songti SC", SimSun, serif;
+  font-family: var(--fontStack-serif);
+  color: var(--md-fg-body);
+}
+/* 基底把 p 的字体与字色写死（'Glow Sans SC' 无衬线栈 + 固定灰蓝）：
+   元素上的直接声明恒压过继承，只在 .markdown-body 上声明救不回段落，
+   必须连元素一起覆写到变量桥（与 themes/github.css 的变量桥同理）。 */
+.markdown-body p {
+  font-family: var(--fontStack-serif);
+  color: var(--md-fg-body);
+}
+.markdown-body h1,
+.markdown-body h2,
+.markdown-body h3 {
+  font-family: var(--fontStack-serif);
+  letter-spacing: 0.02em;
+  color: var(--md-fg-heading);
+}
+/* 暖纸底：阅读区容器 */
+.md-content {
+  background: var(--md-bg-paper);
+}
