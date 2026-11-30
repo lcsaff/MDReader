@@ -1,8 +1,15 @@
 /**
- * 渲染主题 B「阅读风」桥接 + 增量 —— 衬线标题、暖色纸感、宽松行距（Typora/Medium 气质）。
- * 选择器由 postcss themePrefixer 加 [data-md-style="reading"] 前缀。
- * 变量桥把基底的取值指到 tokens.css 的 --md-*（深浅收敛在 tokens 第 2 层）。
- * 基底 reading/base.css 由 scripts/fetch-themes.mjs 产出（去外链，字体走系统衬线栈）。
+ * 渲染主题 B「阅读风」桥接 + 增量 —— 衬线标题、暖色纸感（Typora/Medium 气质）。
+ * 选择器由 postcss themePrefixer 加 [data-md-style="reading"] 前缀（根模式）。
+ * 基底 reading/base.css 由 scripts/fetch-themes.mjs 产出（去外链 + 去 !important，
+ * 字体走系统衬线栈）；它把字体、字色、字阶**硬编码**在元素上。本文件做三件事：
+ *   ① 字体与字色覆写（不是「变量桥」——基底没有可桥的变量，是把硬编码值直接压过去）：
+ *      自建衬线字体变量，在 .markdown-body / p / h1-h3 上逐条覆盖基底的硬编码声明
+ *      （元素上的直接声明恒压过继承，光在容器上声明救不回段落）；
+ *      字色取 tokens.css 的 --md-* 语义变量，深浅两态收敛在 tokens 第 2 层。
+ *   ② 字阶引擎重绑（见「字阶引擎重绑」一节）：基底字阶全是 rem 硬值、不认
+ *      --md-reading-size，这里换算成引擎字号的倍数，设置里的字号/缩放才生效。
+ *   ③ 阅读区容器的暖纸底色。
  */
 .markdown-body {
   /* 衬线栈：不引外链 webfont（红线 8），无则回退 serif。
@@ -27,6 +34,48 @@
   letter-spacing: 0.02em;
   color: var(--md-fg-heading);
 }
+
+/* ── 字阶引擎重绑 ─────────────────────────────────────────────
+   基底把各元素字阶写死成 rem（跟 14px 设计根字号），完全不认 --md-reading-size：
+   「设置改字号/缩放」对本主题的正文以外全部失效。这里把每档 rem 按
+   K = rem × 14px ÷ 16px 换算成 --md-reading-size 的倍数（16px 是引擎默认档）：
+   默认档下与基底设计尺寸逐个相等（视觉零变化），设置一改则整篇等比呼吸。
+   选择器带 .markdown-body (0,1,1) 稳压基底容器化后的元素规则 (0,0,1)，
+   且不越出阅读区容器（外壳的 p/code 不吃这套字阶）。 */
+.markdown-body p {
+  /* 1.14rem × 14px = 15.96px ≈ 0.9975 × --md-reading-size */
+  font-size: calc(var(--md-reading-size) * 0.9975);
+}
+.markdown-body h1 {
+  /* 2rem × 14px = 28px = 1.75 × --md-reading-size */
+  font-size: calc(var(--md-reading-size) * 1.75);
+}
+.markdown-body h2 {
+  /* 1.8rem × 14px = 25.2px = 1.575 × --md-reading-size */
+  font-size: calc(var(--md-reading-size) * 1.575);
+}
+.markdown-body h3 {
+  /* 1.6rem × 14px = 22.4px = 1.4 × --md-reading-size */
+  font-size: calc(var(--md-reading-size) * 1.4);
+}
+.markdown-body h4 {
+  /* 1.2rem × 14px = 16.8px = 1.05 × --md-reading-size */
+  font-size: calc(var(--md-reading-size) * 1.05);
+}
+.markdown-body h5,
+.markdown-body h6 {
+  /* 1rem × 14px = 14px = 0.875 × --md-reading-size。
+     注：共享层 markdown.css 的中文适配（h5/h6 与正文同号）同为 (0,1,1) 且源顺序
+     更靠后，实际渲染 h5/h6 跟正文同号（1em，同样吃引擎）；本条兜住该适配
+     不在场时的基底字阶，免得又退回 1rem 硬值。 */
+  font-size: calc(var(--md-reading-size) * 0.875);
+}
+.markdown-body code,
+.markdown-body pre {
+  /* 0.95rem × 14px = 13.3px ≈ 0.83125 × --md-reading-size（基底 code/pre 同档） */
+  font-size: calc(var(--md-reading-size) * 0.83125);
+}
+
 /* 暖纸底：阅读区容器 */
 .md-content {
   background: var(--md-bg-paper);

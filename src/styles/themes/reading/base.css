@@ -277,7 +277,7 @@ table tr td:last-child {
 
 /****** YAML Style ******/
 pre.md-meta-block {
-  font-size: .85rem !important;
+  font-size: .85rem;
   color: #5d5d5d;
   min-height: .8rem;
   white-space: pre-wrap;
@@ -424,7 +424,7 @@ h6 {
 
 /* Add :not(.md-diagram) to fix Gantt diagram issue: https://github.com/FishionYu/typora-blubook-theme/issues/53 */
 #write .md-fences:not(.md-diagram){
-  margin: 1rem 0 1rem 0 !important;
+  margin: 1rem 0 1rem 0;
 }
 
 
@@ -450,7 +450,7 @@ tt {
   margin: 0 2px;
   padding: 4px 6px;
   border-radius: 6px;
-  font-size: 0.92rem !important;
+  font-size: 0.92rem;
   background: #f5f7f9;
   display: inline;
   vertical-align: bottom;
@@ -461,7 +461,7 @@ tt {
   margin: 0 2px;
   padding: 3px 6px;
   border-radius: 6px;
-  font-size: 1.1rem !important;/* Fix view mode alignment issue */
+  font-size: 1.1rem;/* Fix view mode alignment issue */
   background: #f5f7f9;
   display: inline;
   vertical-align: top;
@@ -473,15 +473,15 @@ tt {
 }
 
 #write span[md-inline='highlight'] code{
-  font-size: 0.95rem !important;
+  font-size: 0.95rem;
 }
 
 #write blockquote[mdtype='blockquote'] code{
-  background: #dbe5ec99 !important;
+  background: #dbe5ec99;
 }
 
 #write *[mdtype="heading"] code{
-  font-size: inherit!important;
+  font-size: inherit;
   vertical-align: baseline;
 }
 
@@ -493,8 +493,8 @@ tt {
 #write .cm-s-inner.CodeMirror,
 #write .cm-s-inner .CodeMirror-gutters {
   padding: 0.75rem 0.15rem 0.75rem 0.15rem;
-  background-color: #183055 !important;
-  color: #f8f8f2 !important;
+  background-color: #183055;
+  color: #f8f8f2;
   border: none;
   border-radius: 6px;
 }
@@ -509,7 +509,7 @@ tt {
 
 .md-fences {
   font-size: .9rem;
-  position: relative !important;
+  position: relative;
   display: block;
   page-break-inside: avoid;
   text-align: left;
@@ -597,7 +597,7 @@ tt {
 }
 
 .file-node-content:active {
-  border-radius: 0px !important;
+  border-radius: 0px;
   background: #2f4566;
 }
 
@@ -607,7 +607,7 @@ tt {
 
 .file-node-content:hover {
   cursor: pointer;
-  border-radius: 0px !important;
+  border-radius: 0px;
 }
 
 .file-node-icon,
@@ -646,7 +646,7 @@ tt {
   /* -webkit-flex: 1; */
   flex: 1;
   background: 0 0;
-  color: #bbc0ca !important;
+  color: #bbc0ca;
   /* transform: translateY(-3px); */
   /* overflow: auto; */
   padding-top: 6px;
@@ -665,7 +665,7 @@ tt {
   margin-right:5px;
   padding:1px 2px;
   vertical-align:baseline;
-  background-color: gray!important;
+  background-color: gray;
 }
 
 #typora-sidebar #ty-sidebar-footer #sidebar-files-menu .show+.menuitem-group-label.show {
@@ -815,7 +815,7 @@ blockquote::before {
 }
 
 #typora-source .CodeMirror-gutters {
-  left: initial !important
+  left: initial
 }
 
 #typora-source .CodeMirror-lines {
@@ -849,13 +849,13 @@ blockquote::before {
 }
 
 #write .cm-s-inner .CodeMirror-vscrollbar {
-  display: none !important
+  display: none
 }
 
 #typora-source .CodeMirror-gutter-wrapper {
-  position: absolute !important;
-  left: -6ch !important;
-  min-width: 4ch !important;
+  position: absolute;
+  left: -6ch;
+  min-width: 4ch;
   text-align: right;
   font-family: monospace;
   font-size: .8rem;
@@ -865,16 +865,16 @@ blockquote::before {
 }
 
 #typora-source .CodeMirror-linenumber {
-  width: auto !important;
+  width: auto;
   visibility: hidden
 }
 
 #typora-source .CodeMirror-sizer {
-  margin-left: 0 !important
+  margin-left: 0
 }
 
 #typora-source .CodeMirror-gutter {
-  min-width: 4ch !important
+  min-width: 4ch
 }
 
 #typora-source .CodeMirror-activeline .CodeMirror-linenumber,
@@ -915,7 +915,7 @@ blockquote::before {
 
 .cm-s-typora-default .cm-header,
 .cm-s-typora-default .cm-property {
-  color: #183055 !important;
+  color: #183055;
 }
 
 /*
@@ -962,7 +962,7 @@ blockquote::before {
 /* .cm-s-typora-default span.cm-error { background: #db2d20; color: #5c5855; } */
 
 .cm-s-typora-default .CodeMirror-activeline-background { background: #e8f2ff; }
-.cm-s-typora-default .CodeMirror-matchingbracket { text-decoration: underline; color: #a16a94 !important; }
+.cm-s-typora-default .CodeMirror-matchingbracket { text-decoration: underline; color: #a16a94; }
 
 .cm-s-typora-default .cm-comment{
   font-family: 'Cascadia Code', Consolas, 'Glow Sans SC', 'Courier New', "微软雅黑", 'Microsoft YaHei', "华文细黑", STXihei;
@@ -983,18 +983,18 @@ code {
 
 /******Code background******/
 code:not(.md-search-expand) {
-    background: #ecf1f5 !important;
+    background: #ecf1f5;
 }
 
 /******Color when select to search******/
 .md-search-expand code {
-    background: hsla(0, 0%, 0%, 0) !important;
+    background: hsla(0, 0%, 0%, 0);
 }
 
 code,
 pre,
 #write .md-mathblock-input {
-  font-size: 0.95rem !important;
+  font-size: 0.95rem;
   font-family: 'Cascadia Code', Consolas, 'Glow Sans SC', 'Courier New', "微软雅黑", 'Microsoft YaHei', "华文细黑", STXihei;
   -webkit-font-smoothing: initial;
   -moz-osx-font-smoothing: initial
@@ -1053,7 +1053,7 @@ pre.md-fences[lang=mermaid].md-focus .md-diagram-panel {
 }
 
 div.md-mathjax-preview.mathjax-candidate.mathjax-candidate-show {
-  background-color: white !important;
+  background-color: white;
   -webkit-user-modify: read-only;
 }
 
@@ -1073,7 +1073,7 @@ input {
   font-weight: bold;
   background-color: inherit;
   background-color: var(--bg-color);
-  color: var(--text-color) !important;
+  color: var(--text-color);
 }
 
 #write input:not(#md-grid-width):not(#md-grid-height) {
@@ -1085,7 +1085,7 @@ input {
 }
 
 #write .md-grid-board-wrap input {
-    text-align: center !important;
+    text-align: center;
 }
 
 .task-list {
@@ -1242,7 +1242,7 @@ input {
 
 #write .cm-s-inner .CodeMirror-matchingbracket {
   text-decoration: underline;
-  color: white !important;
+  color: white;
 }
 
 #write .cm-s-inner .cm-header,
@@ -1256,5 +1256,5 @@ input {
 
 #write .cm-s-inner .CodeMirror-selected,
 #write .cm-s-inner .CodeMirror-selectedtext {
-  background: #5b808d !important;
+  background: #5b808d;
 }
