@@ -350,10 +350,13 @@ function MenuIcon({ name }: { readonly name: MenuIconName }) {
         </Glyph>
       );
     case "remove":
+      // 垃圾桶：与左栏行内「从列表移除」按钮同形（移除语义统一用垃圾桶）
       return (
         <Glyph size={16}>
-          <circle cx="12" cy="12" r="8.5" />
-          <path d="M8.5 12h7" />
+          <path d="M4.5 7h15" />
+          <path d="M9.5 7V5.5A1.5 1.5 0 0 1 11 4h2a1.5 1.5 0 0 1 1.5 1.5V7" />
+          <path d="M6.5 7l.9 12.1a1.5 1.5 0 0 0 1.5 1.4h6.2a1.5 1.5 0 0 0 1.5-1.4L17.5 7" />
+          <path d="M10 11v5.5M14 11v5.5" />
         </Glyph>
       );
     default:

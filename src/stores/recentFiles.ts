@@ -136,6 +136,8 @@ interface RecentFilesState {
   touch: (file: Pick<RecentFile, "path" | "title">) => void;
   togglePin: (path: string) => void;
   remove: (path: string) => void;
+  /** 清空列表（含已固定的）：仅移除列表记录，绝不删除磁盘文件 */
+  clear: () => void;
   updateScrollAnchor: (path: string, anchor: ScrollAnchor) => void;
   setFilter: (filter: string) => void;
   setMissingPaths: (paths: string[]) => void;
@@ -264,6 +266,24 @@ export const useRecentFilesStore = create<RecentFilesState>()((set, get) => ({
     );
     pathAliases.delete(key);
     reconcile(pending, set, "remove");
+  },
+
+  clear: () => {
+    const items = get().items;
+    if (items.length === 0) {
+      return;
+    }
+    // 乐观置空；仅从列表移除，绝不删除磁盘文件（FR-03）
+    set({ items: [], missingPaths: [] });
+    // 变体一并删掉，否则 reconcile 回来的全表会把它复活（理由同 remove）；
+    // 串行而非 Promise.all：后端写盘是 500ms 防抖的单写者，并发发多条只会互相盖。
+    const variants = items.flatMap((item) => aliasesOf(item.path));
+    pathAliases.clear();
+    const pending = variants.reduce<Promise<RecentFile[]>>(
+      (chain, variant) => chain.then(() => removeRecent(variant)),
+      Promise.resolve<RecentFile[]>([]),
+    );
+    reconcile(pending, set, "clear");
   },
 
   updateScrollAnchor: (path, anchor) => {

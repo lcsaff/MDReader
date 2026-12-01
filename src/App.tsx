@@ -823,7 +823,7 @@ function IconSearch(props: IconProps) {
   );
 }
 
-/** 打开文件：敞口文件夹，与「导出」的上箭头区分开 */
+/** 打开文件夹：敞口文件夹（顶栏；树视图的闭合文件夹是 IconFolder） */
 function IconFolderOpen(props: IconProps) {
   return (
     <Glyph {...props}>
@@ -838,6 +838,17 @@ function IconFolder(props: IconProps) {
   return (
     <Glyph {...props}>
       <path d="M3.5 18.5v-12A1.5 1.5 0 0 1 5 5h4.1l2 2.5H19a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 18.5H5a1.5 1.5 0 0 1-1.5-1.5Z" />
+    </Glyph>
+  );
+}
+
+/** 打开文件：折角文档页 + 文本线（与左栏 IconFile 同画法，正文线标示「文件」） */
+function IconFileOpen(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M13.5 3.5H7a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8.5L13.5 3.5Z" />
+      <path d="M13.5 3.5v5H18.5" />
+      <path d="M8.5 12.5h7M8.5 16h7" />
     </Glyph>
   );
 }
@@ -891,6 +902,36 @@ function IconMore(props: IconProps) {
   return (
     <Glyph {...props}>
       <path d="M6 12h.01M12 12h.01M18 12h.01" />
+    </Glyph>
+  );
+}
+
+/** 从列表移除：垃圾桶（只离开列表不删文件，与右键菜单 remove 项同语义） */
+function IconRemove(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M4.5 7h15" />
+      <path d="M9.5 7V5.5A1.5 1.5 0 0 1 11 4h2a1.5 1.5 0 0 1 1.5 1.5V7" />
+      <path d="M6.5 7l.9 12.1a1.5 1.5 0 0 0 1.5 1.4h6.2a1.5 1.5 0 0 0 1.5-1.4L17.5 7" />
+      <path d="M10 11v5.5M14 11v5.5" />
+    </Glyph>
+  );
+}
+
+/**
+ * 清空列表：斜向扫把（批量清扫的语义，与单条移除的垃圾桶区分）。
+ * 柄与刷头连成**整块轮廓**（柄宽 4），不画单线柄——1.5 描边的单线柄在 16px 下
+ * 太细，视觉重量全压在刷头上。整体旋转 45°（柄朝右上、刷头朝左下），
+ * 对角线撑满 24 视窗（约 2.2–21.8），translate 把旋转后的包围盒拉正居中。
+ */
+function IconClearList(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <g transform="translate(13.5 -6.45) rotate(45)">
+        <path d="M10 11V4.2a2 2 0 0 1 4 0V11h2l2.5 10.5h-13L8 11Z" />
+        <path d="M7.15 14.7h9.7" />
+        <path d="M10 17.5v3.5M14 17.5v3.5" />
+      </g>
     </Glyph>
   );
 }
@@ -1196,14 +1237,14 @@ function TopBar({
       {zen ? null : (
         <nav className="flex shrink-0 items-center gap-0.5 pr-1.5">
           <IconButton label={t.topbar.open} onClick={onOpenFile}>
-            <IconFolderOpen />
+            <IconFileOpen />
           </IconButton>
           {/* 打开文件夹（F20，批次 5.5）：顶栏是最高频入口，不许把它只藏在右键里。
               导出/分享钮已按用户 2026-08-19 决定撤下——与右键菜单完全重复，
               「一个功能多个入口」在顶栏这种寸土寸金的地方是负资产；
               导出/分享/打印全部走右键菜单与 Ctrl+P（DG 5.2 v0.6.1 修订）。 */}
           <IconButton label={t.topbar.openFolder} onClick={onOpenFolder}>
-            <IconFolder />
+            <IconFolderOpen />
           </IconButton>
           {/* 无文档时查找没有意义，保持禁用；有文档则唤起浮条（快捷键 Ctrl+F 由 FindBar 自注册） */}
           <IconButton
@@ -1399,6 +1440,7 @@ interface RecentRowProps {
   readonly roving: boolean;
   readonly onOpen: (path: string) => void;
   readonly onTogglePin: (path: string) => void;
+  readonly onRemove: (path: string) => void;
   /** 焦点落到本行时把它记为"当前行"（鼠标点击与键盘移动共用一条回路） */
   readonly onFocus: (path: string) => void;
 }
@@ -1419,6 +1461,7 @@ function RecentRow({
   roving,
   onOpen,
   onTogglePin,
+  onRemove,
   onFocus,
 }: RecentRowProps) {
   const { file } = entry;
@@ -1444,17 +1487,20 @@ function RecentRow({
       </span>
 
       {/*
-        尾部是固定 44px 的槽位：时间戳与两个动作钮**叠在同一处**（钮绝对定位），
+        尾部是固定 64px 的槽位：时间戳与三个动作钮**叠在同一处**（钮绝对定位），
         所以 hover 时不会有任何宽度变化 → 标题的截断点纹丝不动（铁律 2：无位移）。
         淡入只给 opacity（DG 6.4-1 明确允许的 120ms），底色仍然是瞬时的。
       */}
-      <span className="relative flex h-full w-11 shrink-0 items-center justify-end">
+      <span className="relative flex h-full w-16 shrink-0 items-center justify-end">
         <span className="text-ui-xs text-tertiary transition-opacity duration-fast ease-standard group-hover:opacity-0 group-focus-within:opacity-0">
           {entry.stamp}
         </span>
         <span className="pointer-events-none absolute inset-y-0 right-0 flex items-center gap-0.5 opacity-0 transition-opacity duration-fast ease-standard group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
           <RowAction label={pinLabel} onRun={() => onTogglePin(file.path)}>
             <IconPin size={16} />
+          </RowAction>
+          <RowAction label={t.common.remove} onRun={() => onRemove(file.path)}>
+            <IconRemove size={16} />
           </RowAction>
           <RowAction label={t.sidebar.moreActions} onRun={openRowMenuAt}>
             <IconMore size={16} />
@@ -1475,6 +1521,7 @@ interface RecentGroupBlockProps {
   readonly onToggleCollapsed: (id: RecentGroupId) => void;
   readonly onOpen: (path: string) => void;
   readonly onTogglePin: (path: string) => void;
+  readonly onRemove: (path: string) => void;
   readonly onFocusRow: (path: string) => void;
 }
 
@@ -1488,6 +1535,7 @@ function RecentGroupBlock({
   onToggleCollapsed,
   onOpen,
   onTogglePin,
+  onRemove,
   onFocusRow,
 }: RecentGroupBlockProps) {
   return (
@@ -1519,6 +1567,7 @@ function RecentGroupBlock({
               roving={samePath(entry.file.path, rovingPath)}
               onOpen={onOpen}
               onTogglePin={onTogglePin}
+              onRemove={onRemove}
               onFocus={onFocusRow}
             />
           ))}
@@ -1678,6 +1727,9 @@ interface SidebarProps {
   readonly onToggleGroup: (id: RecentGroupId) => void;
   readonly onOpen: (path: string) => void;
   readonly onTogglePin: (path: string) => void;
+  readonly onRemove: (path: string) => void;
+  /** 搜索框右侧「清空列表」钮（只在最近视图且有条目时渲染） */
+  readonly onClearList: () => void;
   readonly onOpenFile: () => void;
   /**
    * 左栏底部「设置」（M3）：唤起飞书凭据设置卡。
@@ -1711,6 +1763,8 @@ function Sidebar({
   onToggleGroup,
   onOpen,
   onTogglePin,
+  onRemove,
+  onClearList,
   onOpenFile,
   onOpenSettings,
   width,
@@ -1905,11 +1959,29 @@ function Sidebar({
       data-sidebar-shell="true"
       className="flex shrink-0 flex-col border-r border-l1 bg-panel px-3 py-1.5"
     >
-      <SidebarSearch
-        value={filter}
-        onChange={onFilterChange}
-        onEnterList={focusFirstRow}
-      />
+      {/* 搜索框 + 「清空列表」钮同一排。按钮只在最近视图且有条目时出现
+          （树视图没有"列表"可清；空列表清无可清，不留一个点了没反应的钮）。
+          点击直接弹二次确认卡（ClearRecentConfirm），批量不可逆不设快捷路径。 */}
+      <div className="flex shrink-0 items-center gap-1">
+        <div className="min-w-0 flex-1">
+          <SidebarSearch
+            value={filter}
+            onChange={onFilterChange}
+            onEnterList={focusFirstRow}
+          />
+        </div>
+        {view === "recent" && groups.length > 0 ? (
+          <button
+            type="button"
+            aria-label={t.sidebar.clearList}
+            title={t.sidebar.clearList}
+            onClick={onClearList}
+            className="flex h-5 w-5 shrink-0 items-center justify-center text-tertiary hover:text-secondary"
+          >
+            <IconClearList size={16} />
+          </button>
+        ) : null}
+      </div>
 
       {/* F20 栏头：只在挂载了文件夹时出现——未挂载时左栏与旧版逐像素一致。
           两枚 16px 切换钮互斥高亮（当前视图 bg-hover），互切不卸载树（展开态保留）；
@@ -2043,6 +2115,7 @@ function Sidebar({
                   onToggleCollapsed={onToggleGroup}
                   onOpen={onOpen}
                   onTogglePin={onTogglePin}
+                  onRemove={onRemove}
                   onFocusRow={setActivePath}
                 />
               ))}
@@ -2610,6 +2683,84 @@ function AboutDialog({ info, onOpenLogDir, onClose }: AboutDialogProps) {
             className="flex h-row items-center rounded-row px-2 text-ui text-primary hover:bg-hover"
           >
             {t.common.close}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ── 清空列表确认卡（搜索框右侧「清空」按钮；批量不可逆，必须二次确认） ── */
+
+interface ClearRecentConfirmProps {
+  /** 点菜单那一刻的快照：现有条目数与其中已固定的数量 */
+  readonly total: number;
+  readonly pinned: number;
+  readonly onConfirm: () => void;
+  readonly onCancel: () => void;
+}
+
+/**
+ * 小确认卡：外观沿用 AboutDialog（rounded-card + border-float + bg-layer + shadow-lv3，
+ * 不新增任何 CSS）。Esc 与遮罩点击都取消；Esc 由本卡在捕获阶段自管、不吃全局语义链
+ * （同 SettingsDialog 的理由：本卡在场时就是最上层）。
+ * 默认焦点给「取消」：清空不可逆，回车不该落在危险按钮上。
+ */
+function ClearRecentConfirm({
+  total,
+  pinned,
+  onConfirm,
+  onCancel,
+}: ClearRecentConfirmProps) {
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== "Escape") {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      onCancel();
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [onCancel]);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-mask p-6 animate-fade-in"
+      onClick={onCancel}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={t.sidebar.clearListConfirmTitle}
+        // 卡内点击不该关窗
+        onClick={(event) => event.stopPropagation()}
+        className="w-full max-w-sm rounded-card border border-float bg-layer p-4 shadow-lv3"
+      >
+        <p className="text-ui font-medium text-primary">
+          {t.sidebar.clearListConfirmTitle}
+        </p>
+        <p className="mt-2 text-ui-sm text-secondary">
+          {t.sidebar.clearListConfirmMessage(total, pinned)}
+        </p>
+        <div className="mt-4 flex items-center justify-end gap-1">
+          <button
+            type="button"
+            autoFocus
+            onClick={onCancel}
+            className="flex h-row items-center rounded-row px-2 text-ui text-primary hover:bg-hover"
+          >
+            {t.common.cancel}
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            className="flex h-row items-center rounded-row px-2 text-ui text-danger hover:bg-hover-danger"
+          >
+            {t.sidebar.clearListConfirmOk}
           </button>
         </div>
       </div>
@@ -3264,6 +3415,15 @@ export default function App() {
 
   /* ── 关于对话框 ── */
 
+  /** app_info 现取。版本号来自后端，缓存住反而会在热更新调试时骗人（关于对话框/设置「关于」分区共用） */
+  const refreshAboutInfo = useCallback(() => {
+    void appInfo()
+      .then(setAboutInfo)
+      .catch((error: unknown) => {
+        console.warn("[app] appInfo failed", error);
+      });
+  }, []);
+
   /**
    * 打开「关于」。信息每次现取：便携/安装模式与数据目录在进程内不会变，
    * 但版本号来自后端，缓存住反而会在热更新调试时骗人。
@@ -3273,12 +3433,8 @@ export default function App() {
   const showAbout = useCallback(() => {
     aboutOpenRef.current = true;
     setAboutOpen(true);
-    void appInfo()
-      .then(setAboutInfo)
-      .catch((error: unknown) => {
-        console.warn("[app] appInfo failed", error);
-      });
-  }, []);
+    refreshAboutInfo();
+  }, [refreshAboutInfo]);
 
   const closeAbout = useCallback(() => {
     aboutOpenRef.current = false;
@@ -3580,10 +3736,40 @@ export default function App() {
 
   const openSettingsDialog = useCallback(() => {
     setSettingsOpen(true);
-  }, []);
+    // 「关于」分区要显示版本号，与 showAbout 同样每次现取
+    refreshAboutInfo();
+  }, [refreshAboutInfo]);
 
   const closeSettingsDialog = useCallback(() => {
     setSettingsOpen(false);
+    focusReading();
+  }, [focusReading]);
+
+  /* ── 清空最近文件列表（「⋯」菜单 → 清空列表） ── */
+
+  /** 确认卡状态：null = 不在场；数值是点菜单那一刻的快照（总数 / 其中已固定数） */
+  const [clearRecentAsk, setClearRecentAsk] = useState<null | {
+    readonly total: number;
+    readonly pinned: number;
+  }>(null);
+
+  /** 「清空」按钮只发"请确认"的信号，清空本身在确认之后（批量不可逆） */
+  const askClearRecentList = useCallback(() => {
+    const items = useRecentFilesStore.getState().items;
+    setClearRecentAsk({
+      total: items.length,
+      pinned: items.filter((item) => item.pinned).length,
+    });
+  }, []);
+
+  const confirmClearRecentList = useCallback(() => {
+    setClearRecentAsk(null);
+    useRecentFilesStore.getState().clear();
+    focusReading();
+  }, [focusReading]);
+
+  const cancelClearRecentList = useCallback(() => {
+    setClearRecentAsk(null);
     focusReading();
   }, [focusReading]);
 
@@ -4595,6 +4781,8 @@ export default function App() {
             onToggleGroup={toggleRecentGroup}
             onOpen={openPath}
             onTogglePin={toggleRecentPinned}
+            onRemove={removeRecentEntry}
+            onClearList={askClearRecentList}
             onOpenFile={openFile}
             onOpenSettings={openSettingsDialog}
             width={sidebarWidth}
@@ -4675,6 +4863,16 @@ export default function App() {
         />
       ) : null}
 
+      {/* 清空列表确认卡（搜索框右侧「清空」按钮） */}
+      {clearRecentAsk === null ? null : (
+        <ClearRecentConfirm
+          total={clearRecentAsk.total}
+          pinned={clearRecentAsk.pinned}
+          onConfirm={confirmClearRecentList}
+          onCancel={cancelClearRecentList}
+        />
+      )}
+
       {/* 导出对话框（M2）：条件挂载即可——它不注册任何全局快捷键，
           Esc 由 App 的语义链统一接管（导出进行中会被吃掉，见上文） */}
       {exportRequest === null ? null : (
@@ -4716,6 +4914,8 @@ export default function App() {
         <SettingsDialog
           onClose={closeSettingsDialog}
           onOpenLark={openLarkFromSettings}
+          info={aboutInfo}
+          onOpenLogDir={openLogDir}
         />
       ) : null}
 

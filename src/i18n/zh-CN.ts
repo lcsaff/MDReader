@@ -64,6 +64,15 @@ export const zhCN = {
     recentListLabel: "最近打开的文件",
     /** 条目 hover 浮现的第二个钮：点开即右键菜单那一套（附录 A.2） */
     moreActions: "更多操作",
+    /** 清空列表按钮（搜索框右侧）：清空最近文件列表（含已固定的；磁盘文件不动） */
+    clearList: "清空列表",
+    /** 清空确认卡（批量不可逆，必须二次确认） */
+    clearListConfirmTitle: "清空最近文件列表？",
+    clearListConfirmMessage: (total: number, pinned: number): string =>
+      `${total} 个条目${
+        pinned > 0 ? `（含已固定 ${pinned} 个）` : ""
+      }将从列表移除，磁盘文件不受影响。`,
+    clearListConfirmOk: "清空",
 
     /* ── 文件夹模式（F20，DG 5.3.1） ── */
     /** 栏头视图切换：时钟图标（回最近列表） */
@@ -293,11 +302,14 @@ export const zhCN = {
    * 排查"我的设置去哪了""日志在哪"这两个高频问题，靠的就是后两项。
    */
   about: {
+    name: "项目名称",
     version: "版本",
     mode: "运行模式",
     modePortable: "便携版",
     modeInstalled: "安装版",
     dataDir: "数据目录",
+    /** 开源仓库地址（点击在浏览器打开） */
+    repo: "开源地址",
     openLogDir: "打开日志目录",
     /** 后端 app_info 尚未就绪时的占位（不留空白，也不假装有值） */
     unknown: "—",
@@ -708,6 +720,7 @@ export const zhCN = {
     sectionAppearance: "外观",
     sectionReading: "阅读",
     sectionExport: "导出与分享",
+    sectionAbout: "关于",
 
     /* 分区说明（内容区顶部一句，收走原本挤在每行下面的长解释） */
     sectionAppearanceDesc:
@@ -715,6 +728,7 @@ export const zhCN = {
     sectionReadingDesc: "只改变正文在阅读区的呈现方式，文件本身一个字节都不动。",
     sectionExportDesc:
       "导出与分享的默认选项。这里改的与导出对话框里是同一项，不存在两份偏好。",
+    sectionAboutDesc: "版本与运行环境的只读信息，排查问题时先看这里。",
 
     /* 主题（状态栏月亮钮改的是同一项，说清楚免得被当成两个设置） */
     theme: "主题",

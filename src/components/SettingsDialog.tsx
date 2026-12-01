@@ -28,8 +28,9 @@
  *   App.tsx  何时唤起、Esc 语义链、把 settings.readingWidth 落到阅读容器的
  *            data-reading-width 上、以及「飞书凭据」这一格的实际卡片（LarkSettingsDialog）；
  *   store    钳位、迁移、落盘（stores/settings.ts 是这些值的唯一事实来源）。
- * 本卡**不直连 ipc**，也不自己弹 toast：它改的每一项都在用户眼前立刻可见，
- * 再补一条"已保存"的提示条只是噪音。
+ * 本卡**不直连后端命令**，也不自己弹 toast：它改的每一项都在用户眼前立刻可见，
+ * 再补一条"已保存"的提示条只是噪音。唯一的对外动作是「开源地址」链接，
+ * 走 services/ipc 的 openExternal（http/https 白名单）。
  *
  * 【飞书为什么只是一个按钮】凭据表单有自己的状态机（读状态 / 保存 / 测试连接 / 解除绑定，
  * 全是异步）、自己的密钥可见性开关和二次确认，塞进这张卡会让「改个字号」和
@@ -53,6 +54,7 @@ import {
 } from "react";
 
 import { t } from "../i18n/zh-CN";
+import { openExternal, type AppInfo } from "../services/ipc";
 import {
   FONT_SIZE_PRESETS,
   READING_WIDTHS,
@@ -61,6 +63,9 @@ import {
 } from "../stores/settings";
 import type { ExportHtmlMode, FrontmatterDisplay, ReadingWidth, Theme } from "../types";
 import { Glyph } from "./ui";
+
+/** 开源仓库地址（「关于」分区展示并跳转） */
+const REPO_URL = "https://github.com/cycycy8520/MDReader";
 
 /* ── 对外契约（App.tsx 按这个形状接线，与 ExportDialog / LarkSettingsDialog 同构） ── */
 
@@ -71,6 +76,9 @@ export interface SettingsDialogProps {
    * 两张卡同时在场会有两个焦点陷阱互相抢 Tab，Esc 也说不清该关哪一张。
    */
   readonly onOpenLark: () => void;
+  /** 后端 app_info() 的结果（「关于」分区）；null = 还没回来，逐项显示占位 */
+  readonly info: AppInfo | null;
+  readonly onOpenLogDir: () => void;
 }
 
 /* ── 图标（骨架 Glyph 收敛在 ./ui：24 视窗 / stroke 1.5 / currentColor） ──
@@ -103,6 +111,17 @@ function IconExport() {
     <Glyph className="shrink-0">
       <path d="M12 15V4m0 0-3.5 3.5M12 4l3.5 3.5" />
       <path d="M4.5 15v3a2.5 2.5 0 0 0 2.5 2.5h10a2.5 2.5 0 0 0 2.5-2.5v-3" />
+    </Glyph>
+  );
+}
+
+/** 关于分区：圆圈 + i */
+function IconInfo() {
+  return (
+    <Glyph className="shrink-0">
+      <circle cx="12" cy="12" r="8" />
+      <path d="M12 11v5" />
+      <path d="M12 8h.01" />
     </Glyph>
   );
 }
@@ -197,7 +216,7 @@ const HTML_EXPORT_OPTIONS: readonly ChipOption<ExportHtmlMode>[] = [
 
 /* ── 分区（导航项 = 图标 + 名称，内容区顶部一句分区说明） ────── */
 
-type SectionId = "appearance" | "reading" | "export";
+type SectionId = "appearance" | "reading" | "export" | "about";
 
 interface SectionMeta {
   readonly id: SectionId;
@@ -224,6 +243,12 @@ const SECTIONS: readonly SectionMeta[] = [
     label: t.settingsDialog.sectionExport,
     description: t.settingsDialog.sectionExportDesc,
     icon: <IconExport />,
+  },
+  {
+    id: "about",
+    label: t.settingsDialog.sectionAbout,
+    description: t.settingsDialog.sectionAboutDesc,
+    icon: <IconInfo />,
   },
 ];
 
@@ -314,7 +339,12 @@ function SettingRow({
 
 /* ── 对话框本体 ─────────────────────────────────────────────── */
 
-export function SettingsDialog({ onClose, onOpenLark }: SettingsDialogProps) {
+export function SettingsDialog({
+  onClose,
+  onOpenLark,
+  info,
+  onOpenLogDir,
+}: SettingsDialogProps) {
   // 逐项订阅而不是整体取 state：整体取会在每次 set 后返回新对象，
   // 触发 React 18 的 getSnapshot 缓存告警，也会让无关字段的变更重渲染本卡。
   const theme = useSettingsStore((state) => state.theme);
@@ -400,6 +430,21 @@ export function SettingsDialog({ onClose, onOpenLark }: SettingsDialogProps) {
       first.focus();
     }
   };
+
+  /** 「关于」分区的只读行（与 AboutDialog 同一份数据与占位语义） */
+  const aboutRows: readonly { readonly label: string; readonly value: string }[] = [
+    { label: t.about.name, value: t.app.name },
+    { label: t.about.version, value: info?.version ?? t.about.unknown },
+    {
+      label: t.about.mode,
+      value:
+        info === null
+          ? t.about.unknown
+          : info.portable
+            ? t.about.modePortable
+            : t.about.modeInstalled,
+    },
+  ];
 
   return (
     <div
@@ -563,6 +608,54 @@ export function SettingsDialog({ onClose, onOpenLark }: SettingsDialogProps) {
                     {t.settingsDialog.larkOpen}
                   </button>
                 </SettingRow>
+              </div>
+            ) : null}
+
+            {current.id === "about" ? (
+              <div className="mt-2">
+                {/* 只读信息行沿用 AboutDialog 的 dl 布局与占位语义（— ） */}
+                <dl className="space-y-1.5">
+                  {aboutRows.map((row) => (
+                    <div key={row.label} className="flex items-baseline gap-2">
+                      <dt className="w-16 shrink-0 text-ui-sm text-tertiary">
+                        {row.label}
+                      </dt>
+                      <dd className="min-w-0 flex-1 break-all text-ui-sm text-secondary">
+                        {row.value}
+                      </dd>
+                    </div>
+                  ))}
+                  {/* 开源地址：整个值是可点链接，点击在浏览器打开仓库 */}
+                  <div className="flex items-baseline gap-2">
+                    <dt className="w-16 shrink-0 text-ui-sm text-tertiary">
+                      {t.about.repo}
+                    </dt>
+                    <dd className="min-w-0 flex-1">
+                      <button
+                        type="button"
+                        title={t.about.repo}
+                        onClick={() => {
+                          void openExternal(REPO_URL).catch((error: unknown) => {
+                            console.warn("[settings] open repo failed", error);
+                          });
+                        }}
+                        className="-mx-1 break-all rounded-row px-1 text-left text-ui-sm text-secondary hover:bg-hover"
+                      >
+                        {REPO_URL}
+                      </button>
+                    </dd>
+                  </div>
+                </dl>
+                <div className="mt-3 flex items-center justify-end">
+                  <button
+                    type="button"
+                    onClick={onOpenLogDir}
+                    disabled={info === null}
+                    className="flex h-row items-center rounded-row px-2 text-ui text-primary hover:bg-hover disabled:cursor-default disabled:text-tertiary disabled:opacity-40 disabled:hover:bg-transparent"
+                  >
+                    {t.about.openLogDir}
+                  </button>
+                </div>
               </div>
             ) : null}
           </div>
