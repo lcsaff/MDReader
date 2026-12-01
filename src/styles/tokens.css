@@ -7,6 +7,8 @@
  *   第 1 层 --md-static-*  原始色阶，明暗共用，只定义一次
  *   第 2 层 --md-*         语义别名，主题切换 100% 发生在这一层
  * 新增颜色必须先进静态层，再在两个主题块里各绑一次语义名。
+ * 渲染主题（<html data-md-style>，克制/阅读/现代）同样只重绑第 2 层，
+ * 机制与纪律见下方「渲染主题重绑」段；克制（github）即默认取值、零重绑。
  *
  * 主题落地：默认跟随系统；显式切换写 <html data-theme="light|dark">。
  * 变量声明在 :root，Tailwind 通过 theme.extend 映射为语义类名。
@@ -55,6 +57,33 @@
   --md-static-ink-dark: #d8d2c6;
   /* 渲染主题 C 现代风：渐变强调 */
   --md-static-violet-500: #8b5cf6;
+
+  /* 渲染主题 B 阅读风（界面侧）：暖纸外壳台阶 + 陶土强调 */
+  --md-static-warm-canvas: #f7f2e9;
+  --md-static-warm-panel: #f1ead9;
+  --md-static-warm-card: #fdfaf3;
+  --md-static-warm-layer: #fffdf7;
+  --md-static-warm-line: #e6ddca;
+  --md-static-clay-100: #f5e3d8;
+  --md-static-clay-500: #bd5b3d;
+  --md-static-clay-300: #e08b6d;
+  --md-static-clay-900: #4c2e21;
+  --md-static-warm-dark-canvas: #211e1a;
+  --md-static-warm-dark-panel: #29251f;
+  --md-static-warm-dark-card: #2e2924;
+  --md-static-warm-dark-layer: #38322b;
+  --md-static-warm-dark-code: #262320;
+
+  /* 渲染主题 C 现代风（界面侧）：冷调外壳台阶 + 紫罗兰补充阶 */
+  --md-static-violet-100: #ede9fe;
+  --md-static-violet-300: #a78bfa;
+  --md-static-violet-900: #3a2f63;
+  --md-static-slate-canvas: #f4f6fb;
+  --md-static-slate-panel: #eaeef6;
+  --md-static-modern-dark-canvas: #16181d;
+  --md-static-modern-dark-panel: #1e2128;
+  --md-static-modern-dark-card: #252932;
+  --md-static-modern-dark-layer: #313642;
 
   /* ── 第 2 层：语义别名（浅色主题为默认） ───────────────────── */
 
@@ -112,6 +141,13 @@
   --md-tooltip-bg: var(--md-static-dark-layer-2);
   --md-mask: rgba(0, 0, 0, 0.24);
 
+  /* ── 圆角：五档语义层级（tailwind borderRadius 映射到此），随渲染主题重绑 ── */
+  --md-radius-chip: 6px;
+  --md-radius-row: 8px;
+  --md-radius-card: 12px;
+  --md-radius-btn: 18px;
+  --md-radius-modal: 24px;
+
   /* ── 阴影：只有三档，且明暗共用同一配方（深色靠底色台阶分层） ── */
   --md-shadow-lv1: 0 2px 4px 0 rgba(0, 0, 0, 0.05);
   --md-shadow-lv2:
@@ -147,6 +183,107 @@
   --md-font-mono:
     "SF Mono", "JetBrains Mono", "Fira Code", Consolas, "Liberation Mono", Menlo,
     Courier, "PingFang SC", "Microsoft YaHei";
+}
+
+/* ── 渲染主题重绑（浅色侧）────────────────────────────────────
+   <html data-md-style="reading|modern"> 时重绑第 2 层，界面外壳与正文一体换肤；
+   克制（github）不重绑 = 默认取值，视觉零变化。
+
+   【顺序铁律】本段必须排在下面两个深色块之前：主题浅色重绑 (0,2,0) 与深色块
+   (0,2,0) 同特异性，靠「深色块源顺序更靠后」保证深色模式不被浅色重绑压过；
+   深色侧的主题取值由两个深色块末尾的 (0,3,0) 重绑规则接管。
+
+   【绑定纪律】深色块里声明过的变量（底/边框/字/强调/滚动条/hover）在深色侧
+   必须逐条重绑，漏绑的变量深色下会回落到基础深色取值、丢主题身份；
+   深色块**没**声明的变量（圆角/阴影）在浅色块绑一次即两态沿用，深色块压不到。
+   ─────────────────────────────────────────────────────────── */
+
+:root[data-md-style="reading"] {
+  /* 阅读风：暖纸外壳 + 陶土强调（正文链接仍走基底蓝，两不相扰） */
+  --md-bg-canvas: var(--md-static-warm-canvas);
+  --md-bg-panel: var(--md-static-warm-panel);
+  --md-bg-card: var(--md-static-warm-card);
+  --md-bg-layer: var(--md-static-warm-layer);
+  /* 代码底：浅色保留基底 #ecf1f5（阅读浅色零变化），深色侧翻暖（遗留项修复） */
+  --md-bg-code: #ecf1f5;
+  --md-bg-inline-code: #ecf1f5;
+
+  --md-bg-hover: rgba(122, 94, 52, 0.07);
+  --md-bg-active: rgba(122, 94, 52, 0.13);
+
+  --md-border-l1: rgba(122, 94, 52, 0.08);
+  --md-border-l2: rgba(122, 94, 52, 0.14);
+  --md-border-l3: rgba(122, 94, 52, 0.18);
+  --md-border-l4: rgba(122, 94, 52, 0.24);
+
+  --md-text-primary: var(--md-static-ink-light);
+  --md-text-secondary: #6e6558;
+  --md-text-tertiary: #8f8371;
+  --md-text-caption: #b0a48e;
+  --md-text-disabled: #e2dacb;
+
+  --md-accent: var(--md-static-clay-500);
+  --md-accent-soft: var(--md-static-clay-100);
+
+  --md-scrollbar-thumb: var(--md-static-warm-line);
+  --md-scrollbar-thumb-hover: #d3c6ad;
+
+  /* 圆角与阴影：深色块不声明这两族，此处绑一次即两态沿用。
+     阅读风更收紧（经典纸感），阴影换暖调、配方结构与基础三档一致 */
+  --md-radius-chip: 4px;
+  --md-radius-row: 6px;
+  --md-radius-card: 10px;
+  --md-radius-btn: 14px;
+  --md-radius-modal: 20px;
+  --md-shadow-lv1: 0 2px 4px 0 rgba(94, 72, 42, 0.06);
+  --md-shadow-lv2:
+    0 4px 12px 0 rgba(94, 72, 42, 0.03), 0 2px 8px 0 rgba(94, 72, 42, 0.05);
+  --md-shadow-lv3:
+    0 0 1px 0 rgba(94, 72, 42, 0.2), 0 0 4px 0 rgba(94, 72, 42, 0.02),
+    0 12px 32px 0 rgba(94, 72, 42, 0.09);
+}
+
+:root[data-md-style="modern"] {
+  /* 现代风：冷调外壳 + 紫罗兰强调（呼应正文渐变标题） */
+  --md-bg-canvas: var(--md-static-slate-canvas);
+  --md-bg-panel: var(--md-static-slate-panel);
+  --md-bg-card: #ffffff;
+  --md-bg-layer: #ffffff;
+  --md-bg-code: #f5f6f8;
+  --md-bg-inline-code: rgba(30, 41, 99, 0.06);
+
+  --md-bg-hover: rgba(30, 41, 99, 0.06);
+  --md-bg-active: rgba(30, 41, 99, 0.11);
+
+  --md-border-l1: rgba(30, 41, 99, 0.06);
+  --md-border-l2: rgba(30, 41, 99, 0.12);
+  --md-border-l3: rgba(30, 41, 99, 0.16);
+  --md-border-l4: rgba(30, 41, 99, 0.22);
+
+  --md-text-primary: #2f3d52;
+  --md-text-secondary: #5b6b82;
+  --md-text-tertiary: #8794ab;
+  --md-text-caption: #a9b4c6;
+  --md-text-disabled: #dfe4ee;
+
+  --md-accent: var(--md-static-violet-500);
+  --md-accent-soft: var(--md-static-violet-100);
+
+  --md-scrollbar-thumb: #d8dce6;
+  --md-scrollbar-thumb-hover: #c2c8d6;
+
+  /* 圆角更圆润（现代文档站气质），阴影换冷调、配方结构与基础三档一致 */
+  --md-radius-chip: 8px;
+  --md-radius-row: 10px;
+  --md-radius-card: 14px;
+  --md-radius-btn: 20px;
+  --md-radius-modal: 28px;
+  --md-shadow-lv1: 0 2px 4px 0 rgba(30, 41, 99, 0.06);
+  --md-shadow-lv2:
+    0 4px 12px 0 rgba(30, 41, 99, 0.03), 0 2px 8px 0 rgba(30, 41, 99, 0.05);
+  --md-shadow-lv3:
+    0 0 1px 0 rgba(30, 41, 99, 0.2), 0 0 4px 0 rgba(30, 41, 99, 0.02),
+    0 12px 32px 0 rgba(30, 41, 99, 0.09);
 }
 
 /* ── 深色主题：只重绑语义层，静态色阶不动 ─────────────────── */
@@ -195,6 +332,66 @@
     --md-tooltip-bg: var(--md-static-dark-line-hover);
     --md-mask: rgba(0, 0, 0, 0.5);
   }
+
+  /* 渲染主题深色侧重绑 (0,3,0)：纪律见「渲染主题重绑」段。
+     圆角/阴影浅色块已绑、此处不重复（深色块压不到它们） */
+  :root[data-md-style="reading"]:not([data-theme="light"]) {
+    --md-bg-canvas: var(--md-static-warm-dark-canvas);
+    --md-bg-panel: var(--md-static-warm-dark-panel);
+    --md-bg-card: var(--md-static-warm-dark-card);
+    --md-bg-layer: var(--md-static-warm-dark-layer);
+    --md-bg-code: var(--md-static-warm-dark-code);
+    --md-bg-inline-code: rgba(255, 255, 255, 0.07);
+
+    --md-bg-hover: rgba(255, 235, 210, 0.07);
+    --md-bg-active: rgba(255, 235, 210, 0.13);
+
+    --md-border-l1: rgba(255, 235, 210, 0.07);
+    --md-border-l2: rgba(255, 235, 210, 0.13);
+    --md-border-l3: rgba(255, 235, 210, 0.18);
+    --md-border-l4: rgba(255, 235, 210, 0.24);
+
+    --md-text-primary: var(--md-static-ink-dark);
+    --md-text-secondary: #b3a992;
+    --md-text-tertiary: #8d8270;
+    --md-text-caption: #6d6353;
+    --md-text-disabled: #4a4238;
+
+    --md-accent: var(--md-static-clay-300);
+    --md-accent-soft: var(--md-static-clay-900);
+
+    --md-scrollbar-thumb: #453e33;
+    --md-scrollbar-thumb-hover: #5a5245;
+  }
+
+  :root[data-md-style="modern"]:not([data-theme="light"]) {
+    --md-bg-canvas: var(--md-static-modern-dark-canvas);
+    --md-bg-panel: var(--md-static-modern-dark-panel);
+    --md-bg-card: var(--md-static-modern-dark-card);
+    --md-bg-layer: var(--md-static-modern-dark-layer);
+    --md-bg-code: var(--md-static-modern-dark-card);
+    --md-bg-inline-code: rgba(255, 255, 255, 0.08);
+
+    --md-bg-hover: rgba(180, 190, 220, 0.08);
+    --md-bg-active: rgba(180, 190, 220, 0.14);
+
+    --md-border-l1: rgba(180, 190, 220, 0.08);
+    --md-border-l2: rgba(180, 190, 220, 0.14);
+    --md-border-l3: rgba(180, 190, 220, 0.18);
+    --md-border-l4: rgba(180, 190, 220, 0.24);
+
+    --md-text-primary: #e6eaf2;
+    --md-text-secondary: #b6c0d2;
+    --md-text-tertiary: #8590a6;
+    --md-text-caption: #626d82;
+    --md-text-disabled: #3c4354;
+
+    --md-accent: var(--md-static-violet-300);
+    --md-accent-soft: var(--md-static-violet-900);
+
+    --md-scrollbar-thumb: #3c4252;
+    --md-scrollbar-thumb-hover: #525a6e;
+  }
 }
 
 /* 显式选择深色时，无条件覆盖（优先级高于 media 查询） */
@@ -240,4 +437,63 @@
 
   --md-tooltip-bg: var(--md-static-dark-line-hover);
   --md-mask: rgba(0, 0, 0, 0.5);
+}
+
+/* 渲染主题深色侧重绑（显式深色路径，与上面 media 路径逐字同款；纪律见「渲染主题重绑」段） */
+:root[data-theme="dark"][data-md-style="reading"] {
+  --md-bg-canvas: var(--md-static-warm-dark-canvas);
+  --md-bg-panel: var(--md-static-warm-dark-panel);
+  --md-bg-card: var(--md-static-warm-dark-card);
+  --md-bg-layer: var(--md-static-warm-dark-layer);
+  --md-bg-code: var(--md-static-warm-dark-code);
+  --md-bg-inline-code: rgba(255, 255, 255, 0.07);
+
+  --md-bg-hover: rgba(255, 235, 210, 0.07);
+  --md-bg-active: rgba(255, 235, 210, 0.13);
+
+  --md-border-l1: rgba(255, 235, 210, 0.07);
+  --md-border-l2: rgba(255, 235, 210, 0.13);
+  --md-border-l3: rgba(255, 235, 210, 0.18);
+  --md-border-l4: rgba(255, 235, 210, 0.24);
+
+  --md-text-primary: var(--md-static-ink-dark);
+  --md-text-secondary: #b3a992;
+  --md-text-tertiary: #8d8270;
+  --md-text-caption: #6d6353;
+  --md-text-disabled: #4a4238;
+
+  --md-accent: var(--md-static-clay-300);
+  --md-accent-soft: var(--md-static-clay-900);
+
+  --md-scrollbar-thumb: #453e33;
+  --md-scrollbar-thumb-hover: #5a5245;
+}
+
+:root[data-theme="dark"][data-md-style="modern"] {
+  --md-bg-canvas: var(--md-static-modern-dark-canvas);
+  --md-bg-panel: var(--md-static-modern-dark-panel);
+  --md-bg-card: var(--md-static-modern-dark-card);
+  --md-bg-layer: var(--md-static-modern-dark-layer);
+  --md-bg-code: var(--md-static-modern-dark-card);
+  --md-bg-inline-code: rgba(255, 255, 255, 0.08);
+
+  --md-bg-hover: rgba(180, 190, 220, 0.08);
+  --md-bg-active: rgba(180, 190, 220, 0.14);
+
+  --md-border-l1: rgba(180, 190, 220, 0.08);
+  --md-border-l2: rgba(180, 190, 220, 0.14);
+  --md-border-l3: rgba(180, 190, 220, 0.18);
+  --md-border-l4: rgba(180, 190, 220, 0.24);
+
+  --md-text-primary: #e6eaf2;
+  --md-text-secondary: #b6c0d2;
+  --md-text-tertiary: #8590a6;
+  --md-text-caption: #626d82;
+  --md-text-disabled: #3c4354;
+
+  --md-accent: var(--md-static-violet-300);
+  --md-accent-soft: var(--md-static-violet-900);
+
+  --md-scrollbar-thumb: #3c4252;
+  --md-scrollbar-thumb-hover: #525a6e;
 }

@@ -304,7 +304,7 @@ export type RenderTheme = "github" | "reading" | "modern";
 
 export interface Settings {
   theme: Theme;
-  /** 正文渲染主题（Rust: render_theme；默认 github = 现状观感，零变化） */
+  /** 渲染主题（正文+界面一体换肤；Rust: render_theme；默认 github = 现状观感，零变化） */
   renderTheme: RenderTheme;
   /** 正文字号档位 14–20px（DG 6.7；Rust: font_size） */
   fontSize: number;

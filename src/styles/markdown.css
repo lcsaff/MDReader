@@ -269,12 +269,13 @@
   accent-color: var(--md-accent);
 }
 
-/* 代码块：圆角 12px + 发丝描边对齐参考项目（基底是 6px 无描边——审美覆盖项）；
+/* 代码块：圆角 + 发丝描边对齐参考项目（基底是 6px 无描边——审美覆盖项）；
    底色 / 字体 / overflow-x:auto 已由基底 + 变量桥接管，不再重复。
-   圆角刻意保持绝对值：它是「外壳」的一部分，与顶栏/卡片的 rounded-card 同族，
-   跟着正文字号缩放反而会与周边控件失配 */
+   圆角走 --md-radius-card：与顶栏/卡片的 rounded-card 同一变量、随渲染主题
+   换肤；但仍不跟正文字号缩放——它是「外壳」的一部分，跟着正文缩放反而会与
+   周边控件失配 */
 .md-content pre {
-  border-radius: 12px;
+  border-radius: var(--md-radius-card);
   border: 1px solid var(--md-border-l1);
 }
 
@@ -424,7 +425,7 @@
 .md-content .md-frontmatter:not(pre) {
   padding: calc(var(--md-reading-size) * 0.75) var(--md-reading-size);
   border: 1px solid var(--md-border-l2);
-  border-radius: 12px;
+  border-radius: var(--md-radius-card);
   background: var(--md-bg-panel);
 }
 
@@ -633,7 +634,7 @@
   padding: calc(var(--md-reading-size) * 0.5) var(--md-reading-size);
   border: 1px solid var(--md-border-l2);
   /* 与代码块同族的圆角（见第五节 pre 的说明）：都是"正文里的一块外壳" */
-  border-radius: 12px;
+  border-radius: var(--md-radius-card);
 }
 
 .md-content details > summary {
@@ -695,7 +696,7 @@
   margin: var(--md-reading-size) 0;
   padding: calc(var(--md-reading-size) * 0.75) var(--md-reading-size);
   border: 1px solid var(--md-border-l2);
-  border-radius: 12px;
+  border-radius: var(--md-radius-card);
   background: var(--md-bg-panel);
   font-size: 0.9375em; /* 15/16：略小于正文，一眼可辨"这是导航不是正文" */
 }

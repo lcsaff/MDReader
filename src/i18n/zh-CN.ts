@@ -755,9 +755,9 @@ export const zhCN = {
     readingWidthWide: "宽",
     readingWidthHint: "适中 748 px、宽 1000 px 是固定列宽，宽屏上不至于一行读到串行",
 
-    /* 渲染主题（正文与导出的排版风格，切 <html data-md-style>） */
+    /* 渲染主题（正文+界面一体换肤、导出同源，切 <html data-md-style>） */
     renderTheme: "渲染主题",
-    renderThemeHint: "正文与导出的排版风格，切换即时生效",
+    renderThemeHint: "正文、界面与导出的视觉风格，切换即时生效",
     renderThemeGithub: "克制风",
     renderThemeReading: "阅读风",
     renderThemeModern: "现代风",

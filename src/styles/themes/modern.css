@@ -41,7 +41,7 @@
 }
 /* 卡片化代码块 */
 .md-content pre {
-  /* 圆角实际生效的是共享层 markdown.css 的 .md-content pre{border-radius:12px}：
+  /* 圆角实际生效的是共享层 markdown.css 的 .md-content pre{border-radius:var(--md-radius-card)}：
      特异性同为 (0,1,1)、共享层在 bundle 更靠后（main.tsx 引入顺序）压过本文件，
      这里不写圆角（写了也是死声明）。 */
   /* 代码横向滚动在内层 code.hljs 上（vditor 注入的 hljs 主题 CSS 所致），

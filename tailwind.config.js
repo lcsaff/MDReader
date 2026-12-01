@@ -93,12 +93,13 @@ export default {
       },
 
       borderRadius: {
-        // 圆角层级（参考设计的语义分档）
-        chip: "6px",
-        row: "8px",
-        card: "12px",
-        btn: "18px",
-        modal: "24px",
+        // 圆角层级（参考设计的语义分档）：取值收敛进 tokens 的 --md-radius-*，
+        // 随渲染主题（data-md-style）换肤，github 主题解析回原值 = 视觉零变化
+        chip: "var(--md-radius-chip)",
+        row: "var(--md-radius-row)",
+        card: "var(--md-radius-card)",
+        btn: "var(--md-radius-btn)",
+        modal: "var(--md-radius-modal)",
       },
 
       fontFamily: {

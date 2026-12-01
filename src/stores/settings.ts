@@ -110,7 +110,7 @@ interface SettingsState extends Settings {
 
   load: () => Promise<void>;
   setTheme: (theme: Theme) => void;
-  /** 切换正文渲染主题（落到 <html data-md-style>，纯 CSS 属性切换、瞬时生效） */
+  /** 切换渲染主题（正文+界面一体换肤，落到 <html data-md-style>，纯 CSS 属性切换、瞬时生效） */
   setRenderTheme: (renderTheme: RenderTheme) => void;
   /** 状态栏月亮钮：system → light → dark → system（UPGRADE_PLAN 1.5） */
   cycleTheme: () => void;

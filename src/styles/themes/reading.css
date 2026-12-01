@@ -80,3 +80,31 @@
 .md-content {
   background: var(--md-bg-paper);
 }
+
+/* ── 底色/字色桥（深色翻转遗留项修复）────────────────────────
+   基底把 code 底写死 #ecf1f5（code:not(.md-search-expand)，容器化后仍命中文档内
+   所有 code、含 pre > code）、引用块 #f5f7f9/#827676、表格斑马纹 #f6f9fb 与
+   行线 #dfe2e5 —— 全都不随明暗翻转（同一族遗留项，一并桥掉）。这里桥到语义
+   变量：代码底取值（浅色保留基底 #ecf1f5、深色翻暖）收敛在 tokens.css 的渲染
+   主题重绑矩阵里；引用块走面板阶/次要字色、表格走 hover 叠层/边框 l2，深浅两态
+   自动收敛。覆写靠多一级类特异性稳压基底容器化后的 (0,*,*）同款规则。 */
+.markdown-body pre > code {
+  background: var(--md-bg-code);
+}
+.markdown-body :not(pre) > code {
+  background: var(--md-bg-inline-code);
+}
+.markdown-body blockquote {
+  background-color: var(--md-bg-panel);
+  color: var(--md-text-secondary);
+}
+.markdown-body table tr:nth-child(2n) {
+  background-color: var(--md-bg-hover);
+}
+.markdown-body table tr {
+  border-top-color: var(--md-border-l2);
+}
+.markdown-body table tr th,
+.markdown-body table tr td {
+  border-color: var(--md-border-l2);
+}
