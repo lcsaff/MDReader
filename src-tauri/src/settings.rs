@@ -211,6 +211,21 @@ pub enum ThemeMode {
     Dark,
 }
 
+/// 正文渲染主题三态（观感层，DG 渲染主题体系）。默认 `github` = 现状 GitHub 观感，
+/// 存量用户零变化。取值与前端 `src/types/index.ts` 的 `RenderTheme` 逐字一致（kebab-case 序列化，
+/// 单词值时 kebab == camel，wire 名 github/reading/modern）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum RenderTheme {
+    /// 克制风（现状 GitHub 观感，默认）
+    #[default]
+    Github,
+    /// 阅读风（衬线暖纸）
+    Reading,
+    /// 现代风（渐变卡片）
+    Modern,
+}
+
 /// 导出 HTML 的两种模式（FR-07）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "kebab-case")]
@@ -343,6 +358,8 @@ pub enum SidebarView {
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
     pub theme: ThemeMode,
+    /// 正文渲染主题（默认 github = 现状观感）
+    pub render_theme: RenderTheme,
     /// 正文字号（px，范围 14–20，DG 5.4 基准 16）
     pub font_size: u16,
     /// 缩放百分比，范围 90–150（DG 5.2 状态栏）
@@ -375,6 +392,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             theme: ThemeMode::System,
+            render_theme: RenderTheme::Github,
             font_size: FONT_SIZE_DEFAULT,
             zoom_percent: ZOOM_DEFAULT,
             reading_width: ReadingWidth::Fluid,
@@ -1212,8 +1230,9 @@ mod tests {
     /// 契约 A（2026-08-18 批次 1.3）：`settings.json` / IPC 载荷的 **全部** 顶层 key。
     /// 与 TS `types/index.ts` 的 `SETTINGS_KEY_MAP`、`stores/settings.ts` 的
     /// `DEFAULT_SETTINGS` 一一对应。改这里等于改前后端契约，必须三处同改。
-    const CONTRACT_KEYS: [&str; 15] = [
+    const CONTRACT_KEYS: [&str; 16] = [
         "theme",
+        "renderTheme",
         "fontSize",
         "zoomPercent",
         "readingWidth",
@@ -1263,6 +1282,8 @@ mod tests {
         assert_eq!(settings.zoom_percent, 100);
         assert_eq!(settings.sidebar_width, 280);
         assert_eq!(settings.theme, ThemeMode::System);
+        // 默认 github = 现状 GitHub 观感（存量用户零变化），不是可选项
+        assert_eq!(settings.render_theme, RenderTheme::Github);
         assert_eq!(settings.frontmatter_display, FrontmatterDisplay::Card);
         // 默认跟随窗口宽度（MPE 行为）：固定列宽是可选项，不是出厂状态
         assert_eq!(settings.reading_width, ReadingWidth::Fluid);
@@ -1320,6 +1341,18 @@ mod tests {
             );
         }
 
+        // 三档渲染主题的 wire 值即前端 `RenderTheme` 字面量联合，拼错一个档位就整档失效
+        for (value, wire) in [
+            (RenderTheme::Github, "github"),
+            (RenderTheme::Reading, "reading"),
+            (RenderTheme::Modern, "modern"),
+        ] {
+            assert_eq!(
+                serde_json::to_value(value).expect("序列化不应失败"),
+                serde_json::Value::from(wire)
+            );
+        }
+
         for (value, wire) in [
             (FrontmatterDisplay::Card, "card"),
             (FrontmatterDisplay::Hidden, "hidden"),
@@ -1347,6 +1380,7 @@ mod tests {
     fn round_trips_full_payload_from_frontend() {
         let raw = br#"{
             "theme": "dark",
+            "renderTheme": "reading",
             "fontSize": 18,
             "zoomPercent": 125,
             "readingWidth": "wide",
@@ -1362,6 +1396,7 @@ mod tests {
         settings.sanitize();
 
         assert_eq!(settings.theme, ThemeMode::Dark);
+        assert_eq!(settings.render_theme, RenderTheme::Reading);
         assert_eq!(settings.font_size, 18);
         assert_eq!(settings.zoom_percent, 125);
         assert_eq!(settings.reading_width, ReadingWidth::Wide);

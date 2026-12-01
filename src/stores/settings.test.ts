@@ -34,6 +34,7 @@ import {
 /** 与 src-tauri/src/settings.rs 的 Settings 字段逐字对应（camelCase 序列化后） */
 const RUST_WIRE_KEYS = [
   "theme",
+  "renderTheme",
   "fontSize",
   "zoomPercent",
   // 与 Rust 侧一致：正文列宽紧挨着字号/缩放（同属排版一族）。
@@ -176,5 +177,23 @@ describe("阅读区排版变量", () => {
       "--md-reading-font": `${FONT_SIZE_MAX}px`,
       "--md-zoom": (ZOOM_MAX / 100).toFixed(2),
     });
+  });
+});
+
+describe("renderTheme 渲染主题", () => {
+  it("缺失 renderTheme 时回落默认 github", () => {
+    const migrated = migrateSettings({ theme: "dark" });
+    expect(migrated.renderTheme).toBe("github");
+  });
+
+  it("合法 renderTheme 原样保留", () => {
+    const migrated = migrateSettings({ renderTheme: "reading" });
+    expect(migrated.renderTheme).toBe("reading");
+    expect(migrateSettings({ renderTheme: "modern" }).renderTheme).toBe("modern");
+  });
+
+  it("未知 renderTheme 回落 github，不报错", () => {
+    expect(migrateSettings({ renderTheme: "neon" }).renderTheme).toBe("github");
+    expect(migrateSettings({ renderTheme: 42 }).renderTheme).toBe("github");
   });
 });

@@ -58,10 +58,17 @@ import { openExternal, type AppInfo } from "../services/ipc";
 import {
   FONT_SIZE_PRESETS,
   READING_WIDTHS,
+  RENDER_THEMES,
   ZOOM_PRESETS,
   useSettingsStore,
 } from "../stores/settings";
-import type { ExportHtmlMode, FrontmatterDisplay, ReadingWidth, Theme } from "../types";
+import type {
+  ExportHtmlMode,
+  FrontmatterDisplay,
+  ReadingWidth,
+  RenderTheme,
+  Theme,
+} from "../types";
 import { Glyph } from "./ui";
 
 /** 开源仓库地址（「关于」分区展示并跳转） */
@@ -189,6 +196,17 @@ const READING_WIDTH_LABELS: Record<ReadingWidth, string> = {
 /** 顺序取自 store 的 READING_WIDTHS（迁移用的白名单与 UI 顺序共用一张表） */
 const READING_WIDTH_OPTIONS: readonly ChipOption<ReadingWidth>[] = READING_WIDTHS.map(
   (width) => ({ value: width, label: READING_WIDTH_LABELS[width] }),
+);
+
+const RENDER_THEME_LABELS: Record<RenderTheme, string> = {
+  github: t.settingsDialog.renderThemeGithub,
+  reading: t.settingsDialog.renderThemeReading,
+  modern: t.settingsDialog.renderThemeModern,
+};
+
+/** 顺序取自 store 的 RENDER_THEMES（白名单与 UI 顺序共用一张表） */
+const RENDER_THEME_OPTIONS: readonly ChipOption<RenderTheme>[] = RENDER_THEMES.map(
+  (theme) => ({ value: theme, label: RENDER_THEME_LABELS[theme] }),
 );
 
 /**
@@ -351,6 +369,7 @@ export function SettingsDialog({
   const fontSize = useSettingsStore((state) => state.fontSize);
   const zoomPercent = useSettingsStore((state) => state.zoomPercent);
   const readingWidth = useSettingsStore((state) => state.readingWidth);
+  const renderTheme = useSettingsStore((state) => state.renderTheme);
   const codeWrap = useSettingsStore((state) => state.codeWrap);
   const frontmatterDisplay = useSettingsStore((state) => state.frontmatterDisplay);
   const htmlExportMode = useSettingsStore((state) => state.htmlExportMode);
@@ -359,6 +378,7 @@ export function SettingsDialog({
   const setFontSize = useSettingsStore((state) => state.setFontSize);
   const setZoomPercent = useSettingsStore((state) => state.setZoomPercent);
   const setReadingWidth = useSettingsStore((state) => state.setReadingWidth);
+  const setRenderTheme = useSettingsStore((state) => state.setRenderTheme);
   const setCodeWrap = useSettingsStore((state) => state.setCodeWrap);
   const setFrontmatterDisplay = useSettingsStore((state) => state.setFrontmatterDisplay);
   const setHtmlExportMode = useSettingsStore((state) => state.setHtmlExportMode);
@@ -366,7 +386,7 @@ export function SettingsDialog({
   /**
    * 当前分区。刻意**不持久化**：设置页每次都从「外观」开始，
    * 记住上次停在哪反而让"打开设置看到的东西"变得不可预测，
-   * 而这三个分区加起来也就八项，找起来不费事。
+   * 而这三个分区加起来也就九项，找起来不费事。
    */
   const [section, setSection] = useState<SectionId>("appearance");
   const current = SECTIONS.find((item) => item.id === section) ?? SECTIONS[0];
@@ -543,6 +563,18 @@ export function SettingsDialog({
 
             {current.id === "reading" ? (
               <div className="mt-2">
+                <SettingRow
+                  label={t.settingsDialog.renderTheme}
+                  hint={t.settingsDialog.renderThemeHint}
+                >
+                  <SegmentedGroup
+                    label={t.settingsDialog.renderTheme}
+                    value={renderTheme}
+                    options={RENDER_THEME_OPTIONS}
+                    onSelect={setRenderTheme}
+                  />
+                </SettingRow>
+
                 <SettingRow
                   label={t.settingsDialog.readingWidth}
                   hint={t.settingsDialog.readingWidthHint}
