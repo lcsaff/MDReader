@@ -2,34 +2,48 @@
  * 渲染主题 C「现代风」桥接 + 增量 —— 渐变标题、卡片化代码块、色彩桥（现代文档站）。
  * 选择器由 postcss themePrefixer 加 [data-md-style="modern"] 前缀。
  * 基底 modern/base.css（typora-vue-theme fork）由 fetch-themes.mjs 产出。
- * 本文件做两件事：
- *   ① 增量：渐变标题、卡片化代码块、色彩桥（现代文档站气质）。
- *   ② 字阶引擎重绑（见「字阶引擎重绑」一节）：基底把 h1–h6 字阶硬编码成 rem、
+ * 本文件做三件事：
+ *   ① 色彩桥：底/字色指到界面同源 tokens，另把基底不翻转的硬编码底色
+ *      （code / 引用块 / 表格 / h2 下划线）桥到语义变量（见「底色/字色桥」一节）。
+ *   ② 增量：渐变标题、卡片化代码块（现代文档站气质）。
+ *   ③ 字阶引擎重绑（见「字阶引擎重绑」一节）：基底把 h1–h6 字阶硬编码成 rem、
  *      不认 --md-reading-size，这里换算成引擎字号的倍数，设置里的字号/缩放才生效。
  */
 
 /* ── 色彩桥 ─────────────────────────────────────────────────────
-   底/字色指到语义 tokens，深浅随明暗自动翻转（spec：A/C 深色走变量桥自然翻转）。
+   底/字色指到界面同源 tokens（纸底 --md-bg-canvas、字色 --md-text-primary），
+   正文与界面同底同字色、深浅随明暗自动翻转，不再出现「正文暖底贴冷壳」的串色。
    基底的 body 级硬编码色（#34495e 等）由本桥在同特异下靠源序压过。
    标题字色只管 h3–h6：h1/h2 的字色归下面的渐变规则（color: transparent + 背景裁字），
    在任何底色上都保持透明——本桥不放任何会命中 h1/h2 自身的字色声明。
-   标题内链接是补充映射：基底把 h2/h3 锚点字色写死 #34495e（元素级声明不吃继承，
-   深色下 ~1.7:1 不可读），单独映射到 --md-fg-heading——只上色 a、不碰 h1/h2 自身
-   的 color，压不过渐变。blockquote 的弱化灰 #777、链接绿 #42b983 等主题化弱化/装饰
-   色不动（浅色下本就是同档弱化，非不可读文本）。 */
+   标题内链接只上色 a、不碰 h1/h2 自身的 color（压不过渐变），与正文链接同吃
+   强调色。链接绿 #42b983 的身份色让位：正文链接统一吃界面强调色（紫罗兰），
+   hover/active 走强调 hover 阶；引用块的弱化灰 #777 与绿底压在深色上不可读，
+   归下面「底色/字色桥」接管。 */
 .md-content {
-  background: var(--md-bg-paper);
-  color: var(--md-fg-body);
+  background: var(--md-bg-canvas);
+  color: var(--md-text-primary);
 }
 .markdown-body h3,
 .markdown-body h4,
 .markdown-body h5,
 .markdown-body h6 {
-  color: var(--md-fg-heading);
+  color: var(--md-text-primary);
 }
 .markdown-body h2 a,
 .markdown-body h3 a {
-  color: var(--md-fg-heading);
+  color: var(--md-accent);
+}
+/* 正文链接（含标题内链接）：统一吃界面强调色（紫罗兰），
+   hover/active 走强调 hover 阶，不再是基底绿。 */
+.markdown-body a,
+.markdown-body a:link,
+.markdown-body a:visited {
+  color: var(--md-accent);
+}
+.markdown-body a:hover,
+.markdown-body a:active {
+  color: var(--md-accent-hover);
 }
 
 .markdown-body h1,
@@ -48,6 +62,38 @@
      未高亮、无 .hljs 的代码块长行会被裁掉——已知边缘，接受。 */
   overflow: hidden;
   box-shadow: 0 2px 8px rgba(30, 41, 99, 0.1);
+}
+
+/* ── 底色/字色桥（与 themes/reading.css 同族，一并桥掉基底不翻转的硬编码色）──
+   基底把 code 底写死 #f8f8f8（#write 作用域的 code 规则容器化后是死规则，
+   但 vditor 注入的 hljs 主题会给 code.hljs 自带浅色底）、引用块 #777 + 绿底
+   rgba(66,185,131,.1)、表格斑马纹 #fafafa 与行线/单元格线 #dfe2e5、
+   h2 下划线 #ddd —— 全都不随明暗翻转。这里桥到语义变量：代码底走代码阶
+   （浅色白卡、深色冷卡，见 tokens.css 重绑矩阵）、引用块走面板阶/次要字色、
+   表格走 hover 叠层/边框 l2，深浅两态自动收敛。
+   覆写靠多一级类特异性稳压基底容器化后的 (0,*,*) 同款规则。 */
+.markdown-body pre > code {
+  background: var(--md-bg-code);
+}
+.markdown-body :not(pre) > code {
+  background: var(--md-bg-inline-code);
+}
+.markdown-body blockquote {
+  background-color: var(--md-bg-panel);
+  color: var(--md-text-secondary);
+}
+.markdown-body table tr:nth-child(2n) {
+  background-color: var(--md-bg-hover);
+}
+.markdown-body table tr {
+  border-top-color: var(--md-border-l2);
+}
+.markdown-body table tr th,
+.markdown-body table tr td {
+  border-color: var(--md-border-l2);
+}
+.markdown-body h2 {
+  border-bottom-color: var(--md-border-l2);
 }
 
 /* ── 字阶引擎重绑 ─────────────────────────────────────────────

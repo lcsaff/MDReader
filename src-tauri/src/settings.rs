@@ -360,9 +360,11 @@ pub struct Settings {
     pub theme: ThemeMode,
     /// 正文渲染主题（默认 github = 现状观感）
     pub render_theme: RenderTheme,
-    /// 正文字号（px，范围 14–20，DG 5.4 基准 16）
+    /// 界面基准字号（px，范围 14–20，chrome 文字换算基准，默认 16 = 现状观感）
+    pub ui_font_size: u16,
+    /// 内容字号（px，范围 14–20，正文渲染基准，DG 5.4 基准 16）
     pub font_size: u16,
-    /// 缩放百分比，范围 90–150（DG 5.2 状态栏）
+    /// 视图缩放百分比，范围 50–200（界面+内容整体缩放，等价 VS Code Ctrl+=/-/0）
     pub zoom_percent: u16,
     /// 正文列宽三态（默认 fluid = 跟随窗口宽度）
     pub reading_width: ReadingWidth,
@@ -393,6 +395,7 @@ impl Default for Settings {
         Self {
             theme: ThemeMode::System,
             render_theme: RenderTheme::Github,
+            ui_font_size: UI_FONT_SIZE_DEFAULT,
             font_size: FONT_SIZE_DEFAULT,
             zoom_percent: ZOOM_DEFAULT,
             reading_width: ReadingWidth::Fluid,
@@ -415,17 +418,23 @@ impl Default for Settings {
 // 合法区间（与前端 stores/settings.ts、stores/uiState.ts 的常量必须一一对应）
 // ---------------------------------------------------------------------------
 
-/// 正文字号档位下限（前端 `FONT_SIZE_MIN`，DG 6.7）
+/// 界面基准字号下限（前端 `UI_FONT_SIZE_MIN`）
+const UI_FONT_SIZE_MIN: u16 = 14;
+/// 界面基准字号上限（前端 `UI_FONT_SIZE_MAX`）
+const UI_FONT_SIZE_MAX: u16 = 20;
+/// 界面基准字号默认值（前端 `UI_FONT_SIZE_DEFAULT`；16 = 现状观感，chrome 文字 14/13/12px）
+const UI_FONT_SIZE_DEFAULT: u16 = 16;
+/// 内容字号档位下限（前端 `FONT_SIZE_MIN`，DG 6.7）
 const FONT_SIZE_MIN: u16 = 14;
-/// 正文字号档位上限（前端 `FONT_SIZE_MAX`，DG 6.7）
+/// 内容字号档位上限（前端 `FONT_SIZE_MAX`，DG 6.7）
 const FONT_SIZE_MAX: u16 = 20;
-/// 正文字号默认值（前端 `FONT_SIZE_DEFAULT`，DG 5.4）
+/// 内容字号默认值（前端 `FONT_SIZE_DEFAULT`，DG 5.4）
 const FONT_SIZE_DEFAULT: u16 = 16;
-/// 缩放下限（前端 `ZOOM_MIN`，DG 5.2）
-const ZOOM_MIN: u16 = 90;
-/// 缩放上限（前端 `ZOOM_MAX`，DG 5.2）
-const ZOOM_MAX: u16 = 150;
-/// 缩放默认值（前端 `ZOOM_DEFAULT`）
+/// 视图缩放下限（前端 `ZOOM_MIN`）
+const ZOOM_MIN: u16 = 50;
+/// 视图缩放上限（前端 `ZOOM_MAX`）
+const ZOOM_MAX: u16 = 200;
+/// 视图缩放默认值（前端 `ZOOM_DEFAULT`）
 const ZOOM_DEFAULT: u16 = 100;
 /// 左栏宽度下限（前端 `SIDEBAR_WIDTH_MIN`）。
 ///
@@ -461,6 +470,7 @@ impl Settings {
     /// 前端传来的值也可能因为版本不一致而超界。钳制而不是报错——
     /// 配置读不出来就打不开应用，这个代价太大（DG 10-8）。
     fn sanitize(&mut self) {
+        self.ui_font_size = self.ui_font_size.clamp(UI_FONT_SIZE_MIN, UI_FONT_SIZE_MAX);
         self.font_size = self.font_size.clamp(FONT_SIZE_MIN, FONT_SIZE_MAX);
         self.zoom_percent = self.zoom_percent.clamp(ZOOM_MIN, ZOOM_MAX);
         self.sidebar_width = self
@@ -1230,9 +1240,10 @@ mod tests {
     /// 契约 A（2026-08-18 批次 1.3）：`settings.json` / IPC 载荷的 **全部** 顶层 key。
     /// 与 TS `types/index.ts` 的 `SETTINGS_KEY_MAP`、`stores/settings.ts` 的
     /// `DEFAULT_SETTINGS` 一一对应。改这里等于改前后端契约，必须三处同改。
-    const CONTRACT_KEYS: [&str; 16] = [
+    const CONTRACT_KEYS: [&str; 17] = [
         "theme",
         "renderTheme",
+        "uiFontSize",
         "fontSize",
         "zoomPercent",
         "readingWidth",
@@ -1278,6 +1289,7 @@ mod tests {
     #[test]
     fn default_settings_match_spec() {
         let settings = Settings::default();
+        assert_eq!(settings.ui_font_size, 16);
         assert_eq!(settings.font_size, 16);
         assert_eq!(settings.zoom_percent, 100);
         assert_eq!(settings.sidebar_width, 280);
@@ -1381,6 +1393,7 @@ mod tests {
         let raw = br#"{
             "theme": "dark",
             "renderTheme": "reading",
+            "uiFontSize": 19,
             "fontSize": 18,
             "zoomPercent": 125,
             "readingWidth": "wide",
@@ -1397,6 +1410,7 @@ mod tests {
 
         assert_eq!(settings.theme, ThemeMode::Dark);
         assert_eq!(settings.render_theme, RenderTheme::Reading);
+        assert_eq!(settings.ui_font_size, 19);
         assert_eq!(settings.font_size, 18);
         assert_eq!(settings.zoom_percent, 125);
         assert_eq!(settings.reading_width, ReadingWidth::Wide);
@@ -1419,6 +1433,7 @@ mod tests {
     #[test]
     fn sanitize_clamps_out_of_range_values() {
         let mut settings = Settings {
+            ui_font_size: 3,
             font_size: 999,
             zoom_percent: 1,
             sidebar_width: 10_000,
@@ -1429,6 +1444,7 @@ mod tests {
 
         settings.sanitize();
 
+        assert_eq!(settings.ui_font_size, UI_FONT_SIZE_MIN);
         assert_eq!(settings.font_size, FONT_SIZE_MAX);
         assert_eq!(settings.zoom_percent, ZOOM_MIN);
         assert_eq!(settings.sidebar_width, SIDEBAR_WIDTH_MAX);

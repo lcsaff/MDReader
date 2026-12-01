@@ -638,6 +638,16 @@ export async function onWindowResized(
   });
 }
 
+/**
+ * 视图缩放（界面+内容整体，等价 VS Code Ctrl+=/-/0）：走 Tauri 内置 webview 能力
+ * `setZoom`（WebView2 ZoomFactor），**不用 CSS zoom** —— 后者会分裂坐标空间
+ * （rect/clientX 缩放、offsetWidth/scrollTop 不缩放），交互代码处处要除系数。
+ * 权限：capabilities 的 core:webview:allow-set-webview-zoom。
+ */
+export async function setWebviewZoom(scale: number): Promise<void> {
+  return getCurrentWebview().setZoom(scale);
+}
+
 /* ── 事件封装（同样禁止组件直接使用 @tauri-apps/api/event） ──── */
 
 /**

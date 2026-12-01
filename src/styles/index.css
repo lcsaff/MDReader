@@ -63,9 +63,10 @@
     background-color: var(--md-bg-canvas);
     color: var(--md-text-primary);
     font-family: var(--md-font-ui);
-    /* 基准字号 = UI chrome 的 text-ui（14/22），与 tailwind.config 的 fontSize.ui 一致 */
-    font-size: 14px;
-    line-height: 22px;
+    /* 基准字号 = UI chrome 的 text-ui（与 tailwind.config 的 fontSize.ui 同配方）：
+       按 --md-ui-font（界面基准字号，默认 16）等比换算，16 时 = 14/22px 零变化 */
+    font-size: calc(var(--md-ui-font) * 0.875);
+    line-height: calc(var(--md-ui-font) * 1.375);
     /* 字形渲染：参考项目两条都开。缺了这两行，同样的色值在 Windows 上会显得更重更脏，
        是「不像」的隐形来源之一。 */
     -webkit-font-smoothing: antialiased;
@@ -212,9 +213,10 @@
   background-color: var(--md-bg-card);
   border-bottom: 1px solid var(--md-border-l2);
   color: var(--md-text-secondary);
-  /* 与 text-ui-sm（13/20）同配方：比正文小一档，是"系统在说话"而不是文档内容 */
-  font-size: 13px;
-  line-height: 20px;
+  /* 与 text-ui-sm 同配方（--md-ui-font 比例，16 时 = 13/20px）：比正文小一档，
+     是"系统在说话"而不是文档内容 */
+  font-size: calc(var(--md-ui-font) * 0.8125);
+  line-height: calc(var(--md-ui-font) * 1.25);
   user-select: none;
   /* 进场 160ms 下滑；离场由 App 层直接卸载（不做退场动画，撤条要干脆）。
      160ms 是规格钦定值，介于 --md-duration-fast(100) 与 --md-duration(200) 之间，

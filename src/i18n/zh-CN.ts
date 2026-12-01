@@ -724,7 +724,7 @@ export const zhCN = {
 
     /* 分区说明（内容区顶部一句，收走原本挤在每行下面的长解释） */
     sectionAppearanceDesc:
-      "字号定的是基准，缩放是在这个基准之上再乘的倍率——两者不是同一件事，不必两边各调一遍。",
+      "字号分「界面」与「内容」两处各管各的，视图缩放再把两者一起整体放大缩小——三件事不必挨个都调一遍。",
     sectionReadingDesc: "只改变正文在阅读区的呈现方式，文件本身一个字节都不动。",
     sectionExportDesc:
       "导出与分享的默认选项。这里改的与导出对话框里是同一项，不存在两份偏好。",
@@ -737,16 +737,22 @@ export const zhCN = {
     themeDark: "深色",
     themeHint: "状态栏的月亮钮改的是同一项",
 
-    /* 正文字号 —— 与缩放的分工写在分区说明里 */
-    fontSize: "正文字号",
+    /* 界面字号（顶栏/侧栏/状态栏/设置等 chrome 文字的基准） */
+    uiFontSize: "界面字号",
+    /** 档位钮上的数字（单位写在说明里，避免七个钮各带一个 px 挤成一片） */
+    uiFontSizeValue: (px: number): string => `${px}`,
+    uiFontSizeHint: "界面文字基准 14–20 px，顶栏、侧栏、状态栏与本页文字按它换算，正文不受影响",
+
+    /* 内容字号（正文渲染基准） */
+    fontSize: "内容字号",
     /** 档位钮上的数字（单位写在说明里，避免七个钮各带一个 px 挤成一片） */
     fontSizeValue: (px: number): string => `${px}`,
-    fontSizeHint: "正文基准字号 14–20 px，标题与代码块按它换算",
+    fontSizeHint: "正文基准字号 14–20 px，标题与代码块按它换算，界面文字不受影响",
 
-    /* 缩放（与状态栏、Ctrl+滚轮同源） */
-    zoom: "缩放",
+    /* 视图缩放（界面+内容整体缩放，与状态栏、Ctrl+滚轮、Ctrl+=/-/0 同源） */
+    zoom: "视图缩放",
     zoomValue: (percent: number): string => `${percent}%`,
-    zoomHint: "与状态栏百分比、Ctrl+滚轮改的是同一个值",
+    zoomHint: "界面与内容整体缩放，等价 Ctrl+= / Ctrl+- / Ctrl+0；与状态栏百分比、Ctrl+滚轮改的是同一个值",
 
     /* 正文列宽（CSS 在 styles/markdown.css 的 [data-reading-width]） */
     readingWidth: "正文列宽",

@@ -6,7 +6,8 @@
  *   ① 字体与字色覆写（不是「变量桥」——基底没有可桥的变量，是把硬编码值直接压过去）：
  *      自建衬线字体变量，在 .markdown-body / p / h1-h3 上逐条覆盖基底的硬编码声明
  *      （元素上的直接声明恒压过继承，光在容器上声明救不回段落）；
- *      字色取 tokens.css 的 --md-* 语义变量，深浅两态收敛在 tokens 第 2 层。
+ *      字色取 tokens.css 的 --md-text-primary、纸底取 --md-bg-canvas——正文与界面
+ *      同底同字色，深浅两态收敛在 tokens 第 2 层，「正文和界面颜色有出入」从源头消掉。
  *   ② 字阶引擎重绑（见「字阶引擎重绑」一节）：基底字阶全是 rem 硬值、不认
  *      --md-reading-size，这里换算成引擎字号的倍数，设置里的字号/缩放才生效。
  *   ③ 阅读区容器的暖纸底色。
@@ -18,21 +19,21 @@
   --fontStack-serif: Georgia, "思源宋体", "Source Han Serif SC", "Noto Serif SC",
     "Songti SC", SimSun, serif;
   font-family: var(--fontStack-serif);
-  color: var(--md-fg-body);
+  color: var(--md-text-primary);
 }
 /* 基底把 p 的字体与字色写死（'Glow Sans SC' 无衬线栈 + 固定灰蓝）：
    元素上的直接声明恒压过继承，只在 .markdown-body 上声明救不回段落，
    必须连元素一起覆写到变量桥（与 themes/github.css 的变量桥同理）。 */
 .markdown-body p {
   font-family: var(--fontStack-serif);
-  color: var(--md-fg-body);
+  color: var(--md-text-primary);
 }
 .markdown-body h1,
 .markdown-body h2,
 .markdown-body h3 {
   font-family: var(--fontStack-serif);
   letter-spacing: 0.02em;
-  color: var(--md-fg-heading);
+  color: var(--md-text-primary);
 }
 
 /* ── 字阶引擎重绑 ─────────────────────────────────────────────
@@ -76,17 +77,18 @@
   font-size: calc(var(--md-reading-size) * 0.83125);
 }
 
-/* 暖纸底：阅读区容器 */
+/* 暖纸底：阅读区容器。取 --md-bg-canvas 与界面外壳同底（深浅两态都与
+   侧栏/顶栏同一家族），正文不再是一块「另一个主题的白纸」 */
 .md-content {
-  background: var(--md-bg-paper);
+  background: var(--md-bg-canvas);
 }
 
 /* ── 底色/字色桥（深色翻转遗留项修复）────────────────────────
    基底把 code 底写死 #ecf1f5（code:not(.md-search-expand)，容器化后仍命中文档内
    所有 code、含 pre > code）、引用块 #f5f7f9/#827676、表格斑马纹 #f6f9fb 与
    行线 #dfe2e5 —— 全都不随明暗翻转（同一族遗留项，一并桥掉）。这里桥到语义
-   变量：代码底取值（浅色保留基底 #ecf1f5、深色翻暖）收敛在 tokens.css 的渲染
-   主题重绑矩阵里；引用块走面板阶/次要字色、表格走 hover 叠层/边框 l2，深浅两态
+   变量：代码底取值收敛在 tokens.css 的渲染主题重绑矩阵里（浅色暖卡、深色翻暖），
+   引用块走面板阶/次要字色、表格走 hover 叠层/边框 l2，深浅两态
    自动收敛。覆写靠多一级类特异性稳压基底容器化后的 (0,*,*）同款规则。 */
 .markdown-body pre > code {
   background: var(--md-bg-code);
@@ -107,4 +109,15 @@
 .markdown-body table tr th,
 .markdown-body table tr td {
   border-color: var(--md-border-l2);
+}
+/* 正文链接：统一吃界面强调色（陶土），hover/active 走强调 hover 阶，
+   不再是基底蓝。 */
+.markdown-body a,
+.markdown-body a:link,
+.markdown-body a:visited {
+  color: var(--md-accent);
+}
+.markdown-body a:hover,
+.markdown-body a:active {
+  color: var(--md-accent-hover);
 }

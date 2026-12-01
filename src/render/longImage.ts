@@ -176,7 +176,6 @@ body.md-print-body {
   width: 100%;
   max-width: 100%;
   --md-reading-font: ${LONG_IMAGE_FONT_PX}px;
-  --md-zoom: 1;
 }
 
 /* 长图不分页，纸面那套「整块不拆」的规则本就只在 @media print 生效，无需处理。

@@ -15,6 +15,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("../services/ipc", () => ({
   loadSettings: () => Promise.resolve({}),
   saveSettings: () => Promise.resolve(),
+  setWebviewZoom: () => Promise.resolve(),
 }));
 
 import { SETTINGS_KEYS } from "../types";
@@ -24,6 +25,8 @@ import {
   FONT_SIZE_MIN,
   SIDEBAR_WIDTH_MAX,
   SIDEBAR_WIDTH_MIN,
+  UI_FONT_SIZE_MAX,
+  UI_FONT_SIZE_MIN,
   ZOOM_MAX,
   ZOOM_MIN,
   hasLegacySettingsKeys,
@@ -35,6 +38,7 @@ import {
 const RUST_WIRE_KEYS = [
   "theme",
   "renderTheme",
+  "uiFontSize",
   "fontSize",
   "zoomPercent",
   // 与 Rust 侧一致：正文列宽紧挨着字号/缩放（同属排版一族）。
@@ -164,19 +168,29 @@ describe("F20 文件夹模式不变式（与 Rust sanitize 同款）", () => {
 });
 
 describe("阅读区排版变量", () => {
-  it("字号带 px、缩放为无单位系数", () => {
-    expect(readingStyleVars(16, 100)).toEqual({
-      "--md-reading-font": "16px",
-      "--md-zoom": "1.00",
-    });
-    expect(readingStyleVars(18, 125)["--md-zoom"]).toBe("1.25");
+  it("内容字号带 px，只回单变量（视图缩放走 webview 级，不进正文变量）", () => {
+    expect(readingStyleVars(16)).toEqual({ "--md-reading-font": "16px" });
+    expect(readingStyleVars(18)).toEqual({ "--md-reading-font": "18px" });
   });
 
   it("越界入参同样钳位（防止 UI 传入脏值把正文撑爆）", () => {
-    expect(readingStyleVars(99, 999)).toEqual({
-      "--md-reading-font": `${FONT_SIZE_MAX}px`,
-      "--md-zoom": (ZOOM_MAX / 100).toFixed(2),
-    });
+    expect(readingStyleVars(99)).toEqual({ "--md-reading-font": `${FONT_SIZE_MAX}px` });
+    expect(readingStyleVars(1)).toEqual({ "--md-reading-font": `${FONT_SIZE_MIN}px` });
+  });
+});
+
+describe("界面字号 uiFontSize", () => {
+  it("旧配置没有该键时回落默认 16（= 现状观感）", () => {
+    expect(migrateSettings({}).uiFontSize).toBe(DEFAULT_SETTINGS.uiFontSize);
+    expect(DEFAULT_SETTINGS.uiFontSize).toBe(16);
+  });
+
+  it("越界/脏值钳位到 14–20", () => {
+    expect(migrateSettings({ uiFontSize: 999 }).uiFontSize).toBe(UI_FONT_SIZE_MAX);
+    expect(migrateSettings({ uiFontSize: 3 }).uiFontSize).toBe(UI_FONT_SIZE_MIN);
+    expect(migrateSettings({ uiFontSize: "big" }).uiFontSize).toBe(
+      DEFAULT_SETTINGS.uiFontSize,
+    );
   });
 });
 

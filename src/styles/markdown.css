@@ -13,13 +13,15 @@
  *   更靠后」稳定压过基底取值，于是深浅两态 100% 跟随应用主题。
  *   **main.tsx 的引入顺序（github 基底在前、本文件在后）是这套机制的前提，调换即翻车。**
  *
- * 字号引擎（见第二节）：正文字号 = --md-reading-font × --md-zoom，
- *   **两个变量由 App 层（App.tsx 阅读区容器的 inline style）从 settings 注入**，
+ * 字号引擎（见第二节）：内容字号 = --md-reading-font（单变量，settings.fontSize 注入），
+ *   **变量由 App 层（App.tsx 阅读区容器的 inline style）从 settings 注入**，
  *   本文件只负责回退值与派生；标题/代码/表格/脚注等全部改成相对该字号的 em 或 calc，
- *   于是「设置里改字号或缩放 → 整篇等比呼吸、层级比例不崩」。
+ *   于是「设置里改内容字号 → 整篇等比呼吸、层级比例不崩」。
+ *   视图缩放不在这里——它是 webview 级整窗缩放（界面+内容一起，等价 VS Code
+ *   Ctrl+=/-/0），由 settings store 经 services/ipc 的 setWebviewZoom 应用，CSS 不参与。
  *
  * 作用域：阅读区容器同时挂 .markdown-body（吃基底）与 .md-content（吃增量），
- *   见 App.tsx；不污染应用外壳（顶栏/状态栏/左栏永远不随缩放变化）。
+ *   见 App.tsx；界面外壳（顶栏/状态栏/左栏）由 --md-ui-font 一族管，与本文件互不相扰。
  */
 
 /* ══ 一、.markdown-body 变量桥 ══
@@ -27,15 +29,18 @@
    公共层只保留与主题无关的字号引擎 / 类名映射 / 功能样式。 */
 
 /* ══════════════════════════════════════════════════════════════
-   二、字号与缩放引擎（UPGRADE_PLAN 1.4）—— 阅读区尺寸的唯一源头
+   二、字号引擎（UPGRADE_PLAN 1.4）—— 阅读区尺寸的唯一源头
 
    链路（务必按这个方向读，反过来会以为 CSS 认识 settings）：
-     settings.fontSize（14–20）与 settings.zoomPercent（90–150）
-       → App 层（App.tsx 阅读区容器的 inline style）注入
-         --md-reading-font: <fontSize>px 与 --md-zoom: <zoomPercent/100>
-       → 本文件把两者相乘得出 --md-reading-size，正文吃它，
+     settings.fontSize（内容字号 14–20）
+       → App 层（App.tsx 阅读区容器的 inline style）注入 --md-reading-font: <fontSize>px
+       → 本文件把它落成 --md-reading-size，正文吃它，
          标题/代码/表格/脚注等次级字号一律相对它取 em 或 calc。
    **注入方是 App 层，回退值与派生在这里；本文件不认识 settings，settings 也不认识选择器。**
+
+   视图缩放（settings.zoomPercent，50–200）刻意不进这条链：它是 webview 级整窗缩放
+   （WebView2 ZoomFactor，界面与内容一起等比），经 services/ipc 的 setWebviewZoom 应用。
+   正文 px 值随整窗一起被缩放，因此这里不需要、也**不能**再乘一个缩放系数。
 
    回退值为什么写在 :root 而不是 .md-content：自定义属性遵循「元素上的声明恒压过继承值」。
    若把回退写在 .md-content 上，App 层一旦把 inline style 打在外层容器
@@ -43,16 +48,12 @@
    注入值就会被 .md-content 自己的回退声明遮蔽 —— 现象是「设置改了没反应」，
    且 DevTools 里两处都显示有值，极难排查。写在 :root 则「注入到 .md-content
    或它的任意祖先（含 html）」都成立，接线方式随便挑。
-
-   UI 外壳（顶栏/状态栏/左栏/大纲）刻意不消费这两个变量：
-   缩放只作用于正文、chrome 纹丝不动，是 MPE / VS Code 预览的行为，也是 1.4 的验收条件。
    ══════════════════════════════════════════════════════════════ */
 
 :root {
-  /* 回退 = 设置项的默认值（fontSize 16 / zoomPercent 100）。
+  /* 回退 = 设置项的默认值（fontSize 16）。
      App 层未接线或注入失败时，观感与接线前完全一致，不会退化成浏览器默认。 */
   --md-reading-font: 16px;
-  --md-zoom: 1;
   /* 行高一律用无单位比值：它会按各自元素的字号折算，字号放大时行距自动跟上
      （写成 28px 这类绝对值就是旧实现「字号一变行距不跟、大字挤成一坨」的根因）。
      取值 **1.75 而非基底的 1.5**：基底那个数是给英文排的（词间有空格做视觉喘息），
@@ -64,9 +65,9 @@
 }
 
 .md-content {
-  /* 正文实际字号 = 字号设置 × 缩放系数。
+  /* 正文实际字号 = 内容字号设置（视图缩放由 webview 级全窗缩放负责，不在这里乘）。
      下面所有 em 字阶都以它为「1em 的起点」，所有需要跟着呼吸的间距都 calc 它。 */
-  --md-reading-size: calc(var(--md-reading-font) * var(--md-zoom));
+  --md-reading-size: var(--md-reading-font);
 }
 
 /* 基底把 .markdown-body 的 font-size 写死成 16px、line-height 写死 1.5，
@@ -377,8 +378,9 @@
   /* 只在下方留一点点气口；上方不留，紧贴阅读区顶部内边距 */
   margin: 0 0 8px;
   color: var(--md-text-tertiary);
-  font-size: 13px;
-  line-height: 20px;
+  /* 与 text-ui-sm（13/20）同配方：系统提示属界面字号域（--md-ui-font 比例），不随内容字号 */
+  font-size: calc(var(--md-ui-font) * 0.8125);
+  line-height: calc(var(--md-ui-font) * 1.25);
   user-select: none;
 }
 

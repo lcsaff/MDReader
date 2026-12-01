@@ -59,9 +59,8 @@ const EXPORT_STAGE_WIDTH = 812;
 /** 导出件的正文列宽档（对应 markdown.css 的 [data-reading-width] 三态） */
 const EXPORT_READING_WIDTH = "medium";
 
-/** 导出件的正文基准字号与缩放（阅读区那两个变量由 App 注入，导出件自己定死） */
+/** 导出件的正文基准字号（阅读区变量由 App 注入，导出件自己定死，不吃用户字号/缩放） */
 const EXPORT_READING_FONT = "16px";
-const EXPORT_ZOOM = "1";
 
 /** 单个 CSS 附属资源（字体等）内联上限：超过就放弃内联，避免一张表把文档撑爆 */
 const CSS_ASSET_MAX_BYTES = 1024 * 1024;
@@ -484,7 +483,7 @@ export function buildDocument(params: {
     "</head>",
     "<body>",
     `<div class="md-export-page" data-reading-width="${EXPORT_READING_WIDTH}" data-code-wrap="on"` +
-      ` style="--md-reading-font:${EXPORT_READING_FONT};--md-zoom:${EXPORT_ZOOM}">`,
+      ` style="--md-reading-font:${EXPORT_READING_FONT}">`,
     `<article class="markdown-body md-content vditor-reset vditor-reset--anchor"` +
       ` data-code-wrap="on">`,
     params.body,
@@ -517,12 +516,12 @@ export async function buildHtmlExport(
     width: EXPORT_STAGE_WIDTH,
     column: {
       attrs: { "data-reading-width": EXPORT_READING_WIDTH, "data-code-wrap": "on" },
-      css: { "--md-reading-font": EXPORT_READING_FONT, "--md-zoom": EXPORT_ZOOM },
+      css: { "--md-reading-font": EXPORT_READING_FONT },
     },
     hostClassName: "markdown-body md-content vditor-reset vditor-reset--anchor",
     // 与真实阅读区一样在正文层再挂一份：renderMarkdown 的测量舞台只镜像 host 自身
     hostAttrs: { "data-code-wrap": "on" },
-    hostCss: { "--md-reading-font": EXPORT_READING_FONT, "--md-zoom": EXPORT_ZOOM },
+    hostCss: { "--md-reading-font": EXPORT_READING_FONT },
   });
 
   try {

@@ -99,9 +99,8 @@ const STAGE_WIDTH = 680;
 /** 正文列宽档（对应 markdown.css 的 [data-reading-width] 三态） */
 const STAGE_READING_WIDTH = "medium";
 
-/** 分享件的正文基准字号与缩放（阅读区那两个变量由 App 注入，这里自己定死） */
+/** 分享件的正文基准字号（阅读区变量由 App 注入，这里自己定死，不吃用户字号/缩放） */
 const STAGE_READING_FONT = "16px";
-const STAGE_ZOOM = "1";
 
 /** 整棵子树原样保留、不做样式内联的元素（见文件头「已知不保真项」） */
 const OPAQUE_SUBTREE = "svg";
@@ -427,11 +426,11 @@ export async function buildRichText(
     stageVars: collectLightTokens(),
     column: {
       attrs: { "data-reading-width": STAGE_READING_WIDTH, "data-code-wrap": "on" },
-      css: { "--md-reading-font": STAGE_READING_FONT, "--md-zoom": STAGE_ZOOM },
+      css: { "--md-reading-font": STAGE_READING_FONT },
     },
     hostClassName: "markdown-body md-content vditor-reset vditor-reset--anchor",
     hostAttrs: { "data-code-wrap": "on" },
-    hostCss: { "--md-reading-font": STAGE_READING_FONT, "--md-zoom": STAGE_ZOOM },
+    hostCss: { "--md-reading-font": STAGE_READING_FONT },
   });
 
   try {

@@ -12,7 +12,7 @@
 
 import { create } from "zustand";
 
-import { loadSettings, saveSettings } from "../services/ipc";
+import { loadSettings, saveSettings, setWebviewZoom } from "../services/ipc";
 import type {
   ExportHtmlMode,
   FrontmatterDisplay,
@@ -28,27 +28,38 @@ import type {
 
 /* ── 合法区间（与 Rust settings.rs 的同名常量必须一一对应） ──── */
 
-/** 缩放范围与默认值（DG 5.2 状态栏） */
-export const ZOOM_MIN = 90;
-export const ZOOM_MAX = 150;
+/** 视图缩放范围与默认值：50–200，界面+内容整体缩放（等价 VS Code Ctrl+=/-/0） */
+export const ZOOM_MIN = 50;
+export const ZOOM_MAX = 200;
 export const ZOOM_DEFAULT = 100;
-/** Ctrl+滚轮 / Ctrl+= / Ctrl+- 的单步幅度（DG 6.5） */
+/** Ctrl+滚轮 / Ctrl+= / Ctrl+- 的单步幅度（约 10%，允许落在档位之外微调） */
 export const ZOOM_STEP = 10;
-/** 状态栏 zoom% 按钮的档位菜单（UPGRADE_PLAN 1.4 / 附录 A 缩放子菜单） */
-export const ZOOM_PRESETS: readonly number[] = [90, 100, 110, 125, 150];
+/** 视图缩放档位（设置页 chips 与状态栏 zoom% 循环菜单共用同一张表，不许各写一份） */
+export const ZOOM_PRESETS: readonly number[] = [50, 80, 100, 125, 150, 200];
 
-/** 正文字号档位（DG 6.7） */
+/** 内容字号档位（正文渲染基准，DG 6.7） */
 export const FONT_SIZE_MIN = 14;
 export const FONT_SIZE_MAX = 20;
 export const FONT_SIZE_DEFAULT = 16;
 
 /**
- * 正文字号可选档位（设置页逐档列出，14–20 全档）。
+ * 内容字号可选档位（设置页逐档列出，14–20 全档）。
  *
  * 刻意是「每 px 一档」而不是加减按钮：范围只有 7 档，一次点击直达比连点加号快，
  * 也不会出现「按住加号冲过头再退回来」这种在只读查看器里毫无必要的操作。
  */
 export const FONT_SIZE_PRESETS: readonly number[] = [14, 15, 16, 17, 18, 19, 20];
+
+/**
+ * 界面基准字号（顶栏/侧栏/状态栏/设置等 chrome 文字的换算基准）。
+ * 默认 16 = 现状观感：chrome 文字按 0.875/0.8125/0.75 比例换算成 14/13/12 px，
+ * 与 tailwind.config 的 text-ui 系列一致，改这个值整套 chrome 文字等比呼吸。
+ */
+export const UI_FONT_SIZE_MIN = 14;
+export const UI_FONT_SIZE_MAX = 20;
+export const UI_FONT_SIZE_DEFAULT = 16;
+/** 界面基准字号可选档位（设置页逐档列出，与内容字号同为 14–20 七档） */
+export const UI_FONT_SIZE_PRESETS: readonly number[] = [14, 15, 16, 17, 18, 19, 20];
 
 /**
  * 正文列宽三档（值即 CSS 的 `[data-reading-width="…"]`，见 styles/markdown.css）。
@@ -87,6 +98,7 @@ export const DEFAULT_WINDOW_GEOMETRY: WindowGeometry = {
 export const DEFAULT_SETTINGS: Settings = {
   theme: "system",
   renderTheme: "github",
+  uiFontSize: UI_FONT_SIZE_DEFAULT,
   fontSize: FONT_SIZE_DEFAULT,
   zoomPercent: ZOOM_DEFAULT,
   readingWidth: "fluid",
@@ -115,7 +127,11 @@ interface SettingsState extends Settings {
   /** 状态栏月亮钮：system → light → dark → system（UPGRADE_PLAN 1.5） */
   cycleTheme: () => void;
   setResolvedTheme: (theme: ResolvedTheme) => void;
+  /** 内容字号（正文渲染基准） */
   setFontSize: (size: number) => void;
+  /** 界面基准字号（chrome 文字） */
+  setUiFontSize: (size: number) => void;
+  /** 视图缩放（界面+内容整体，webview 级） */
   setZoomPercent: (zoom: number) => void;
   /** Ctrl+滚轮 / Ctrl+= / Ctrl+-：在当前值上增减（内部已钳位） */
   nudgeZoom: (delta: number) => void;
@@ -249,6 +265,13 @@ export function migrateSettings(raw: unknown): Settings {
   return {
     theme: pickEnum(raw["theme"], THEMES, DEFAULT_SETTINGS.theme),
     renderTheme: pickEnum(raw["renderTheme"], RENDER_THEMES, DEFAULT_SETTINGS.renderTheme),
+    // 旧配置（≤ 本批次）没有这个键，pickNumber 落到默认 16 = 现状观感
+    uiFontSize: pickNumber(
+      raw["uiFontSize"],
+      DEFAULT_SETTINGS.uiFontSize,
+      UI_FONT_SIZE_MIN,
+      UI_FONT_SIZE_MAX,
+    ),
     fontSize: pickNumber(
       raw["fontSize"] ?? raw["readingFontSize"],
       DEFAULT_SETTINGS.fontSize,
@@ -376,23 +399,45 @@ export function startSystemThemeWatch(): () => void {
   return stopSystemThemeWatch;
 }
 
-/* ── 排版变量（1.4：CSS 由样式代理消费，DOM 注入由 App 代理做） ── */
+/* ── 排版变量与视图缩放（1.4：CSS 由样式代理消费，DOM 注入由 App 代理做） ── */
 
 /**
- * 阅读容器要注入的两个 CSS 变量。
+ * 阅读容器要注入的 CSS 变量 —— 现在只剩内容字号一个。
  *
  * 刻意做成**纯函数**而不是 store 方法/选择器：zustand 选择器每次返回新对象会触发
- * React 18 的 getSnapshot 缓存告警，调用方按 `useMemo(() => readingStyleVars(fontSize, zoomPercent), [...])`
- * 消费即可。`.md-content` 侧对应 `calc(var(--md-reading-font) * var(--md-zoom))`。
+ * React 18 的 getSnapshot 缓存告警，调用方按 `useMemo(() => readingStyleVars(fontSize), [fontSize])`
+ * 消费即可。`.md-content` 侧对应 `--md-reading-size: var(--md-reading-font)`。
+ *
+ * 视图缩放**不进**正文变量：它是 webview 级整窗缩放（见 `applyViewStyles`），
+ * 界面与内容一起等比，等价 VS Code 的 Ctrl+=/-/0。
  */
-export function readingStyleVars(
-  fontSize: number,
-  zoomPercent: number,
-): ReadingStyleVars {
+export function readingStyleVars(fontSize: number): ReadingStyleVars {
   return {
     "--md-reading-font": `${clamp(Math.round(fontSize), FONT_SIZE_MIN, FONT_SIZE_MAX)}px`,
-    "--md-zoom": (clamp(Math.round(zoomPercent), ZOOM_MIN, ZOOM_MAX) / 100).toFixed(2),
   };
+}
+
+/**
+ * 把「视图缩放 + 界面基准字号」落到实际观感（load 与两者的 setter 都会调）：
+ *
+ * - 视图缩放走 **webview 级缩放**（WebView2 ZoomFactor）：界面与内容整体等比、
+ *   媒体查询随之响应，与 VS Code 的 Ctrl+=/-/0 同款。刻意不用 CSS `zoom`——
+ *   它会分裂坐标空间（rect/clientX 缩放、offsetWidth/scrollTop 不缩放），
+ *   拖拽调宽、菜单定位、滚动定位全要跟着除系数，漏一处就是一处 bug。
+ * - 界面基准字号写 <html> 的 inline style `--md-ui-font`：inline 不进导出/打印
+ *   （导出链路只收样式表原文），导出件永远吃 :root 的中性回退 16px。
+ */
+export function applyViewStyles(zoomPercent: number, uiFontSize: number): void {
+  const zoom = clamp(Math.round(zoomPercent), ZOOM_MIN, ZOOM_MAX);
+  void setWebviewZoom(zoom / 100).catch((error: unknown) => {
+    console.warn("[settings] webview zoom failed", error);
+  });
+  if (typeof document !== "undefined") {
+    document.documentElement.style.setProperty(
+      "--md-ui-font",
+      `${clamp(Math.round(uiFontSize), UI_FONT_SIZE_MIN, UI_FONT_SIZE_MAX)}px`,
+    );
+  }
 }
 
 /* ── 写盘节流 ────────────────────────────────────────────────── */
@@ -432,6 +477,7 @@ function snapshotSettings(): Settings {
   return {
     theme: state.theme,
     renderTheme: state.renderTheme,
+    uiFontSize: state.uiFontSize,
     fontSize: state.fontSize,
     zoomPercent: state.zoomPercent,
     readingWidth: state.readingWidth,
@@ -483,6 +529,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       resolvedTheme: applyThemeAttribute(settings.theme),
     });
     applyRenderThemeAttribute(settings.renderTheme);
+    applyViewStyles(settings.zoomPercent, settings.uiFontSize);
     startSystemThemeWatch();
 
     // 读到旧字段：迁移结果立刻回写一次，把 settings.json 升到新格式
@@ -517,8 +564,17 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     persist();
   },
 
+  setUiFontSize: (size) => {
+    const uiFontSize = clamp(Math.round(size), UI_FONT_SIZE_MIN, UI_FONT_SIZE_MAX);
+    set({ uiFontSize });
+    applyViewStyles(get().zoomPercent, uiFontSize);
+    persist();
+  },
+
   setZoomPercent: (zoom) => {
-    set({ zoomPercent: clamp(Math.round(zoom), ZOOM_MIN, ZOOM_MAX) });
+    const zoomPercent = clamp(Math.round(zoom), ZOOM_MIN, ZOOM_MAX);
+    set({ zoomPercent });
+    applyViewStyles(zoomPercent, get().uiFontSize);
     persist();
   },
 
@@ -527,8 +583,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   },
 
   resetZoom: () => {
-    set({ zoomPercent: ZOOM_DEFAULT });
-    persist();
+    get().setZoomPercent(ZOOM_DEFAULT);
   },
 
   setReadingWidth: (width) => {

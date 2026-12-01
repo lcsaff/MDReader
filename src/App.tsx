@@ -2275,10 +2275,8 @@ interface ReadingAreaProps {
   readonly path: string | null;
   readonly scrollerRef: RefObject<HTMLElement>;
   readonly contentRef: RefObject<HTMLDivElement>;
-  /** 正文字号档位 14–20px（settings.fontSize） */
+  /** 内容字号档位 14–20px（settings.fontSize） */
   readonly fontSize: number;
-  /** 缩放百分比 90–150（settings.zoomPercent） */
-  readonly zoomPercent: number;
   readonly codeWrap: boolean;
   /** 正文列宽三态（设置页可改）；CSS 在 styles/markdown.css 的 [data-reading-width] */
   readonly readingWidth: ReadingWidth;
@@ -2305,7 +2303,6 @@ function ReadingArea({
   scrollerRef,
   contentRef,
   fontSize,
-  zoomPercent,
   codeWrap,
   readingWidth,
   silent,
@@ -2320,13 +2317,14 @@ function ReadingArea({
   const showBusy = busy && !silent;
 
   /**
-   * 字号与缩放以 CSS 变量注入，样式层用 calc(var(--md-reading-font) * var(--md-zoom))
-   * 消费（styles/markdown.css）。只作用于阅读容器，顶栏/状态栏不受影响。
+   * 内容字号以 CSS 变量注入，样式层用 --md-reading-size 消费（styles/markdown.css），
+   * 只作用于阅读容器。视图缩放是 webview 级整窗缩放（settings store 统一应用，界面+内容
+   * 一起等比），界面字号走 <html> 的 --md-ui-font —— 都不经过这里。
    * 变量的钳位与格式化在 settings store 的 readingStyleVars 里（唯一事实来源）。
    */
   const readingVars = useMemo(
-    () => readingStyleVars(fontSize, zoomPercent) as CSSProperties,
-    [fontSize, zoomPercent],
+    () => readingStyleVars(fontSize) as CSSProperties,
+    [fontSize],
   );
   const codeWrapAttr = codeWrap ? "on" : "off";
 
@@ -2560,7 +2558,7 @@ function StatusBar({
       </div>
 
       <div className="flex shrink-0 items-center gap-1">
-        {/* 点击循环 90/100/110/125/150（批次 3 的右键菜单再给完整档位菜单） */}
+        {/* 点击循环档位 50/80/100/125/150/200（批次 3 的右键菜单再给完整档位菜单） */}
         <button
           type="button"
           aria-label={t.status.zoom}
@@ -3398,7 +3396,7 @@ export default function App() {
 
   /* ── 缩放与主题（1.6：状态栏两个按钮必须真能用） ── */
 
-  /** 状态栏 zoom% 点击：按 90/100/110/125/150 循环 */
+  /** 状态栏 zoom% 点击：按 ZOOM_PRESETS 档位循环（50/80/100/125/150/200） */
   const cycleZoom = useCallback(() => {
     const state = useSettingsStore.getState();
     state.setZoomPercent(nextZoomPreset(state.zoomPercent));
@@ -4137,7 +4135,8 @@ export default function App() {
         reloadCurrent();
         return;
       }
-      // 缩放三键：数字键盘的 +/- 同样落在 "+"/"-"，一并接住
+      // 视图缩放三键（等价 VS Code）：Ctrl+= 放大、Ctrl+- 缩小、Ctrl+0 回 100%。
+      // 数字键盘的 +/- 同样落在 "+"/"-"，一并接住
       if (key === "=" || key === "+") {
         event.preventDefault();
         useSettingsStore.getState().nudgeZoom(ZOOM_STEP);
@@ -4210,7 +4209,7 @@ export default function App() {
     toggleZen,
   ]);
 
-  /* ── 阅读区事件委托：链接点击（1.1）与 Ctrl+滚轮缩放（1.4） ── */
+  /* ── 阅读区事件委托：链接点击（1.1） ── */
 
   useEffect(() => {
     const scroller = scrollerRef.current;
@@ -4218,27 +4217,35 @@ export default function App() {
       return;
     }
 
+    scroller.addEventListener("click", handleReadingActivate);
+    scroller.addEventListener("auxclick", handleReadingActivate);
+    return () => {
+      scroller.removeEventListener("click", handleReadingActivate);
+      scroller.removeEventListener("auxclick", handleReadingActivate);
+    };
+  }, [handleReadingActivate]);
+
+  /* ── Ctrl+滚轮 = 视图缩放（全窗口生效，与 Ctrl+=/-/0 同一件事） ── */
+
+  useEffect(() => {
     const onWheel = (event: WheelEvent): void => {
       if (!event.ctrlKey) {
         return;
       }
-      // 不 preventDefault 的话，WebView2 会把整个界面（含顶栏状态栏）一起缩放
+      // IsZoomControlEnabled 已关（lib.rs），preventDefault 是第二道保险：
+      // 钉死任何残余的浏览器级缩放手势，缩放只走我们自己的 setWebviewZoom（可持久化）
       event.preventDefault();
       useSettingsStore
         .getState()
         .nudgeZoom(event.deltaY < 0 ? ZOOM_STEP : -ZOOM_STEP);
     };
-
-    scroller.addEventListener("click", handleReadingActivate);
-    scroller.addEventListener("auxclick", handleReadingActivate);
+    // 挂 window 而不是阅读区：视图缩放作用于整窗（界面+内容），滚在任何区域都该生效
     // passive:false 是硬要求：React 的合成 wheel 是被动监听，preventDefault 会被忽略
-    scroller.addEventListener("wheel", onWheel, { passive: false });
+    window.addEventListener("wheel", onWheel, { passive: false });
     return () => {
-      scroller.removeEventListener("click", handleReadingActivate);
-      scroller.removeEventListener("auxclick", handleReadingActivate);
-      scroller.removeEventListener("wheel", onWheel);
+      window.removeEventListener("wheel", onWheel);
     };
-  }, [handleReadingActivate]);
+  }, []);
 
   /* ── 右键菜单委托（3.2 / 附录 A）：按命中目标选四套之一 ── */
 
@@ -4810,7 +4817,6 @@ export default function App() {
           scrollerRef={scrollerRef}
           contentRef={contentRef}
           fontSize={fontSize}
-          zoomPercent={zoomPercent}
           codeWrap={codeWrap}
           readingWidth={readingWidth}
           silent={silentRefresh}

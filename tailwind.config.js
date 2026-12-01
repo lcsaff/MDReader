@@ -108,10 +108,11 @@ export default {
       },
 
       fontSize: {
-        // UI chrome 用 14/22 与 13/20，次要信息 12/18
-        ui: ["14px", "22px"],
-        "ui-sm": ["13px", "20px"],
-        "ui-xs": ["12px", "18px"],
+        // UI chrome 用 14/22 与 13/20，次要信息 12/18 —— 全部按 --md-ui-font（界面基准字号，
+        // settings.uiFontSize，默认 16）等比换算：×0.875/×0.8125/×0.75，16 时 = 14/13/12px 零变化
+        ui: ["calc(var(--md-ui-font) * 0.875)", "calc(var(--md-ui-font) * 1.375)"],
+        "ui-sm": ["calc(var(--md-ui-font) * 0.8125)", "calc(var(--md-ui-font) * 1.25)"],
+        "ui-xs": ["calc(var(--md-ui-font) * 0.75)", "calc(var(--md-ui-font) * 1.125)"],
         // 阅读区正文与标题
         body: ["16px", "28px"],
         h1: ["24px", "34px"],

@@ -306,9 +306,11 @@ export interface Settings {
   theme: Theme;
   /** 渲染主题（正文+界面一体换肤；Rust: render_theme；默认 github = 现状观感，零变化） */
   renderTheme: RenderTheme;
-  /** 正文字号档位 14–20px（DG 6.7；Rust: font_size） */
+  /** 界面基准字号 14–20px（顶栏/侧栏/状态栏/设置等 chrome 文字；默认 16 = 现状观感；Rust: ui_font_size） */
+  uiFontSize: number;
+  /** 内容字号档位 14–20px（正文渲染基准；DG 6.7；Rust: font_size） */
   fontSize: number;
-  /** 缩放百分比 90–150（DG 5.2 状态栏；Rust: zoom_percent） */
+  /** 视图缩放百分比 50–200（界面+内容整体缩放，等价 VS Code Ctrl+=/-/0；Rust: zoom_percent） */
   zoomPercent: number;
   /** 正文列宽三态（Rust: reading_width；默认 fluid = 跟随窗口宽度） */
   readingWidth: ReadingWidth;
@@ -343,6 +345,7 @@ export interface Settings {
 const SETTINGS_KEY_MAP: Record<keyof Settings, true> = {
   theme: true,
   renderTheme: true,
+  uiFontSize: true,
   fontSize: true,
   zoomPercent: true,
   readingWidth: true,
@@ -362,15 +365,13 @@ const SETTINGS_KEY_MAP: Record<keyof Settings, true> = {
 export const SETTINGS_KEYS = Object.keys(SETTINGS_KEY_MAP) as (keyof Settings)[];
 
 /**
- * 阅读区排版变量（1.4）：`.md-content` 的字号体系是
- * `calc(var(--md-reading-font) * var(--md-zoom))`，两个变量由 settings store
- * 计算后注入阅读容器 style（见 `stores/settings.ts` 的 `readingStyleVars`）。
+ * 阅读区排版变量（1.4）：`.md-content` 的字号体系以 `--md-reading-font` 为唯一源头
+ * （内容字号；见 `stores/settings.ts` 的 `readingStyleVars`，由 App 注入阅读容器 style）。
+ * 视图缩放不进正文变量——它是 webview 级整窗缩放（界面+内容一起），见 settings store。
  */
 export interface ReadingStyleVars {
-  /** 带单位的正文基准字号，如 "16px" */
+  /** 带单位的内容字号，如 "16px" */
   "--md-reading-font": string;
-  /** 无单位的缩放系数，如 "1.25" */
-  "--md-zoom": string;
 }
 
 /* ── 文件夹树（F20，DG 5.3.1） ────────────────────────────────── */

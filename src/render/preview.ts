@@ -1970,7 +1970,7 @@ function countBodyWords(host: HTMLElement): number {
 
 /**
  * 为真实容器构造「同宽同类同变量」的舞台参数（三条约束见 utils/renderStage 的 doc）。
- * 类名 / data-* / inline style 一并镜像：排版变量（--md-reading-font / --md-zoom）
+ * 类名 / data-* / inline style 一并镜像：排版变量（--md-reading-font）
  * 由 App 以 inline style 注入真实容器，离屏节点不是它的后代，拿不到继承值，
  * 只能整段搬过来；主题与折行偏好（data-*）不镜像，离屏测量就会按错误偏好算版面。
  */

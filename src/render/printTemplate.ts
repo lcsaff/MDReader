@@ -358,7 +358,6 @@ html, body {
   margin: 0;
   padding: 0;
   --md-reading-font: ${PRINT_FONT_PX}px;
-  --md-zoom: 1;
   /* 代码块底色、表格斑马纹、告警块语义色全靠它；
      COM 侧的 ShouldPrintBackgrounds(true) 只是打开了总开关，元素级仍要显式声明 */
   -webkit-print-color-adjust: exact;
@@ -506,7 +505,6 @@ export async function buildPrintDocument(
     hostStyleText: [
       `width:${PRINT_CONTENT_WIDTH_PX}px`,
       `--md-reading-font:${PRINT_FONT_PX}px`,
-      "--md-zoom:1",
     ].join(";"),
   });
   let bodyHtml = "";

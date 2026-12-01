@@ -59,6 +59,7 @@ import {
   FONT_SIZE_PRESETS,
   READING_WIDTHS,
   RENDER_THEMES,
+  UI_FONT_SIZE_PRESETS,
   ZOOM_PRESETS,
   useSettingsStore,
 } from "../stores/settings";
@@ -175,7 +176,15 @@ const THEME_OPTIONS: readonly ChipOption<Theme>[] = [
   { value: "system", label: t.settingsDialog.themeSystem, icon: <IconMonitor /> },
 ];
 
-/** 14–20 全档逐个列出（档位表在 store，见 FONT_SIZE_PRESETS 的注释） */
+/** 界面基准字号 14–20 全档逐个列出（档位表在 store，见 UI_FONT_SIZE_PRESETS 的注释） */
+const UI_FONT_SIZE_OPTIONS: readonly ChipOption<number>[] = UI_FONT_SIZE_PRESETS.map(
+  (size) => ({
+    value: size,
+    label: t.settingsDialog.uiFontSizeValue(size),
+  }),
+);
+
+/** 内容字号 14–20 全档逐个列出（档位表在 store，见 FONT_SIZE_PRESETS 的注释） */
 const FONT_SIZE_OPTIONS: readonly ChipOption<number>[] = FONT_SIZE_PRESETS.map((size) => ({
   value: size,
   label: t.settingsDialog.fontSizeValue(size),
@@ -366,6 +375,7 @@ export function SettingsDialog({
   // 逐项订阅而不是整体取 state：整体取会在每次 set 后返回新对象，
   // 触发 React 18 的 getSnapshot 缓存告警，也会让无关字段的变更重渲染本卡。
   const theme = useSettingsStore((state) => state.theme);
+  const uiFontSize = useSettingsStore((state) => state.uiFontSize);
   const fontSize = useSettingsStore((state) => state.fontSize);
   const zoomPercent = useSettingsStore((state) => state.zoomPercent);
   const readingWidth = useSettingsStore((state) => state.readingWidth);
@@ -375,6 +385,7 @@ export function SettingsDialog({
   const htmlExportMode = useSettingsStore((state) => state.htmlExportMode);
 
   const setTheme = useSettingsStore((state) => state.setTheme);
+  const setUiFontSize = useSettingsStore((state) => state.setUiFontSize);
   const setFontSize = useSettingsStore((state) => state.setFontSize);
   const setZoomPercent = useSettingsStore((state) => state.setZoomPercent);
   const setReadingWidth = useSettingsStore((state) => state.setReadingWidth);
@@ -536,8 +547,34 @@ export function SettingsDialog({
                   />
                 </SettingRow>
 
-                {/* 字号与缩放刻意相邻：两者的分工写在本分区顶部的说明里，
-                    不说清楚的话，用户会以为这两项是同一件事的两种写法，然后两边都调一遍 */}
+                {/* 渲染主题与明暗主题相邻：一个管「深浅」、一个管「皮肤」，
+                    都是「这界面长什么样」的事，放在一起才找得到 */}
+                <SettingRow
+                  label={t.settingsDialog.renderTheme}
+                  hint={t.settingsDialog.renderThemeHint}
+                >
+                  <SegmentedGroup
+                    label={t.settingsDialog.renderTheme}
+                    value={renderTheme}
+                    options={RENDER_THEME_OPTIONS}
+                    onSelect={setRenderTheme}
+                  />
+                </SettingRow>
+
+                {/* 界面字号/内容字号/视图缩放刻意相邻：三者的分工写在各自 hint 里，
+                    不说清楚的话，用户会以为这几项是同一件事的几种写法，然后挨个都调一遍 */}
+                <SettingRow
+                  label={t.settingsDialog.uiFontSize}
+                  hint={t.settingsDialog.uiFontSizeHint}
+                >
+                  <SegmentedGroup
+                    label={t.settingsDialog.uiFontSize}
+                    value={uiFontSize}
+                    options={UI_FONT_SIZE_OPTIONS}
+                    onSelect={setUiFontSize}
+                  />
+                </SettingRow>
+
                 <SettingRow
                   label={t.settingsDialog.fontSize}
                   hint={t.settingsDialog.fontSizeHint}
@@ -563,18 +600,6 @@ export function SettingsDialog({
 
             {current.id === "reading" ? (
               <div className="mt-2">
-                <SettingRow
-                  label={t.settingsDialog.renderTheme}
-                  hint={t.settingsDialog.renderThemeHint}
-                >
-                  <SegmentedGroup
-                    label={t.settingsDialog.renderTheme}
-                    value={renderTheme}
-                    options={RENDER_THEME_OPTIONS}
-                    onSelect={setRenderTheme}
-                  />
-                </SettingRow>
-
                 <SettingRow
                   label={t.settingsDialog.readingWidth}
                   hint={t.settingsDialog.readingWidthHint}
