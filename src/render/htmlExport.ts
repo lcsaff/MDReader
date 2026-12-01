@@ -178,14 +178,42 @@ function extensionOf(url: string): string {
 /**
  * 递归展开一张样式表，按文档顺序追加 chunk。
  *
+ * 【为什么优先取「作者原文」而不是 rule.cssText】
+ * `rule.cssText` 是 Blink 的**重新序列化**，对「值里含 var() 的多分量简写」会把整条
+ * 声明摊成一串**空值 longhand**——`background: linear-gradient(90deg, var(--a), var(--b))`
+ * 会变成 `background-image: ; background-position-x: ; …`，装进导出文档重新解析后渐变
+ * 直接蒸发（modern 主题的渐变标题会因此凭空消失）；`font: 11px var(--mono, …)` 与
+ * `border: solid 1px var(--x)` 同理。`<style>` 的 textContent 与 `<link>` 的 fetch 都是
+ * 作者原文，零损耗——打印链路（printTemplate 的 collectPrintStyles）一直就是这么取的，
+ * 导出链在此对齐。只有拿不到原文（脚本拼装、无 ownerNode 的表）或表内含 `@import`
+ * （必须靠 cssRules 走查递归展开成内联）时才回落走查。
+ *
  * 两种「读不出来」的情况都不能让导出失败，而是留下 href 待会儿现抓：
  *   ① 跨源样式表读 `cssRules` 抛 SecurityError（本应用不该有，真有就是红线 8 的问题）；
  *   ② **样式表尚未加载完**——Vditor 的 hljs / KaTeX 样式是渲染时才注入的 `<link>`，
  *      此刻 `cssRules` 可能还是空的。漏掉 KaTeX 样式的后果是公式糊成一团，
  *      而且是静默的（导出成功、打开才发现），所以必须兜住。
  */
-function collectSheet(sheet: CSSStyleSheet, chunks: CssChunk[]): void {
+/** 导出（原为模块私有）供 htmlExport.test.ts 锁「样式取原文、不走 cssText」不变式 */
+export function collectSheet(sheet: CSSStyleSheet, chunks: CssChunk[]): void {
   const base = sheet.href ?? document.baseURI;
+
+  // ① 原文优先：<style> 取 textContent；<link>（含尚未加载完的）留 href 待会儿现抓
+  if (!sheetHasImport(sheet)) {
+    const owner = sheet.ownerNode;
+    if (owner instanceof HTMLStyleElement) {
+      const text = owner.textContent;
+      if (text !== null && text.trim() !== "") {
+        chunks.push({ css: text, base, href: sheet.href });
+        return;
+      }
+    } else if (sheet.href !== null) {
+      chunks.push({ css: null, base, href: sheet.href });
+      return;
+    }
+  }
+
+  // ② 回落：cssRules 走查（@import 递归展开也走这里）
   let rules: CSSRuleList | null = null;
   try {
     rules = sheet.cssRules;
@@ -213,6 +241,15 @@ function collectSheet(sheet: CSSStyleSheet, chunks: CssChunk[]): void {
   }
   if (own.length > 0) {
     chunks.push({ css: own.join("\n"), base, href: sheet.href });
+  }
+}
+
+/** 表里有没有 `@import`——有的话不能取原文，必须走 cssRules 走查递归展开成内联（红线 8）。 */
+function sheetHasImport(sheet: CSSStyleSheet): boolean {
+  try {
+    return Array.from(sheet.cssRules ?? []).some((rule) => rule instanceof CSSImportRule);
+  } catch {
+    return false;
   }
 }
 
