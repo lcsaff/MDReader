@@ -165,9 +165,13 @@
   line-height: inherit;
 }
 
-/* 图片留白 0（github 有效值：L239-243 无 margin；reading 基底 0.2rem → 复位） */
+/* 图片留白 0（github 有效值：L239-243 img 无任何 margin 声明；reading 基底
+   L196-198 margin-top/bottom 0.2rem → 复位）。
+   双边声明，不碰左右边距（details 缩进等细则不受影响）——简写 margin: 0 会
+   清零 margin-left，压掉共享层 .md-content details > summary ~ * 的 1.25em 缩进。 */
 [data-md-typography="unified"] .md-content img {
-  margin: 0;
+  margin-top: 0;
+  margin-bottom: 0;
 }
 
 /* code/pre 字号 0.85em（github **有效值**：行内 code 85% —— L827-835 的 code/tt
