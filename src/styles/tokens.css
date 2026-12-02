@@ -176,6 +176,9 @@
   --md-font-mono:
     "SF Mono", "JetBrains Mono", "Fira Code", Consolas, "Liberation Mono", Menlo,
     Courier, "PingFang SC", "Microsoft YaHei";
+  --md-font-serif:
+    Georgia, "思源宋体", "Source Han Serif SC", "Noto Serif SC", "Songti SC",
+    SimSun, serif;
 
   /* ── 界面基准字号（settings.uiFontSize，14–20px）──────────────
      chrome 文字（text-ui 系列 / body / 提示条）按固定比例换算：

@@ -13,11 +13,10 @@
  *   ③ 阅读区容器的暖纸底色。
  */
 .markdown-body {
-  /* 衬线栈：不引外链 webfont（红线 8），无则回退 serif。
+  /* 衬线栈本体单源在 tokens.css 的 --md-font-serif（正文字体切换层的「衬线」档同用它）。
      基底（blubook）不设字体变量、把字体直接写死在 body/p 上，
      故由本桥自建字体变量，并由下面几条规则实际消费（继承链要从这里起步）。 */
-  --fontStack-serif: Georgia, "思源宋体", "Source Han Serif SC", "Noto Serif SC",
-    "Songti SC", SimSun, serif;
+  --fontStack-serif: var(--md-font-serif);
   font-family: var(--fontStack-serif);
   color: var(--md-text-primary);
 }
