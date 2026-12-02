@@ -10,20 +10,22 @@
  *   ② [data-md-font="sans|serif|mono"] —— 正文字体（settings.renderFont）：
  *      仅作用正文与标题，code / pre / kbd / samp 保持等宽；「跟随主题」= 不写此属性。
  *
+ * 「github 当前有效值」= github 基底 + 共享层叠加后的**最终生效值**（含同分后出覆盖链
+ * 与细则规则），据此本层分三类处理（完整冲突矩阵见交付报告）：
+ *   · 基础度量：只声明 github 真实声明的边（margin 一律单边，不用简写——简写清零
+ *     左右边会误伤共享层组件的缩进细则）；
+ *   · github 基底细则（li > p、引用/单元格首尾归零等）本身就是有效值的组成部分，
+ *     显式镜像成「镜像细则」规则（见第二节，(0,2,2)/(0,3,1) 稳压基础规则）；
+ *   · 共享层组件（TOC/脚注/frontmatter 的行高字号域）用 :not() 排除，让位组件原值。
  * 选择器形态 [data-md-xxx] .md-content …（特异性 (0,2,x)）稳压主题基底容器化后的
- * 元素规则 (0,0,1) 与主题桥 (0,1,1)，两层同形。两类例外：
- *   · 列表段的 ul/ol 规则借 id 位（(1,2,1)）压过 reading 基底 ul:not(#…) 的 (1,0,1)，
- *     且 :not() 名单同时镜像基底的 app-chrome 排除名单与共享层组件列表；
- *   · 共享层组件（.md-toc / 脚注 / .md-frontmatter / .md-large-hint / .md-alert）自带
- *     em 缩放字号、独立行高与首尾/相邻归零，属「组件排版」不是「正文排版」——统一层
- *     一律 :not() 排除（github+unified 对组件严格零变化，普通 markdown 元素照常镜像）。
- * 本文件在 main.tsx 最后引入（markdown.css 之后），与共享层同分规则竞争时靠源顺序
- * 取胜。postcss themePrefixer 按路径匹配主题文件，本文件不加主题前缀、天然全局生效；
- * 导出/打印/长图文档根携带同一属性即所见即所得（htmlExport.ts / printTemplate.ts 经
- * renderRootAttrs 镜像）。
+ * 元素规则 (0,0,1) 与主题桥 (0,1,1)，两层同形；唯一借 id 的是列表内层规则（压过
+ * reading 基底 ul:not(#…) 的 (1,0,1)，见其注释）。本文件在 main.tsx 最后引入
+ * （markdown.css 之后），与共享层同分规则竞争时靠源顺序取胜。postcss themePrefixer
+ * 按路径匹配主题文件，本文件不加主题前缀、天然全局生效；导出/打印/长图文档根携带
+ * 同一属性即所见即所得（htmlExport.ts / printTemplate.ts 经 renderRootAttrs 镜像）。
  */
 
-/* ══════════════ 一、排版统一层（[data-md-typography="unified"] 门控） ══════════════ */
+/* ══════════════ 一、排版统一层 · 基础度量 ══════════════ */
 
 /* 正文行高 1.75（github 有效值：markdown.css :root --md-reading-leading L64 +
    .markdown-body.md-content L76-78；reading 基底 p 1.6 → 复位）。
@@ -60,16 +62,19 @@
   font-weight: 600;
 }
 
-/* 段落间距（github 有效值：github-markdown.css L440-443 margin-top 0 / bottom 10px；
-   modern 0.8em 0、reading 0 → 复位）。组件不排：md-alert 首尾归零是 (0,3,0) 稳压
-   本条 (0,2,1)、md-large-hint 相邻归零的 margin-top 0 与本条同值——都零变化。 */
+/* 段落间距（github **有效值**：margin-top 0 / margin-bottom var(--base-size-16)。
+   注意覆盖链：L440-443 的 margin-bottom 10px 被 L546-556「p/blockquote/ul/ol/
+   dl/table/pre/details 统一 margin-bottom: var(--base-size-16)」同分后出覆盖，
+   10px 不是有效值！单边声明，margin-left/right 不碰——details 内 p 的左缩进
+   （共享层 summary ~ * 1.25em）靠这个保住，首尾/细处归零见第二节镜像细则。） */
 [data-md-typography="unified"] .md-content p {
-  margin: 0 0 10px;
+  margin-top: 0;
+  margin-bottom: var(--base-size-16);
 }
 
 /* 标题公共度量：行高 1.25（github-markdown.css L400-410）、字重 600（L408）、
    字间距 normal（复位 reading 桥 L34 的 0.02em）。h1/h2 下划线与 padding-bottom
-   是各主题装饰，不碰。上下间距见下条（要带组件排除，故单独成条）。 */
+   是各主题装饰，不碰。 */
 [data-md-typography="unified"] .md-content h1,
 [data-md-typography="unified"] .md-content h2,
 [data-md-typography="unified"] .md-content h3,
@@ -82,38 +87,30 @@
 }
 
 /* 标题上下间距 --base-size-24 / --base-size-16（github 有效值：L406-407）。
-   组件排除（margin 声明一旦进规则就会抢回归零值）：
-   · .md-large-hint + * —— 共享层 (0,2,0) 把提示条相邻元素的上间距归零，
-     统一层不排就会把 24px 抢回来（「加个提示条，全文位置都变了」的旧病）；
-   · .md-alert-body 首尾 —— 共享层 (0,3,0) 归零（防叠双倍间距）。
-   排除参数最高 (0,2,0) → 整体 (0,4,1)，被排除元素不进规则、与共享层不竞争。 */
-[data-md-typography="unified"] .md-content h1:not(.md-large-hint + *, .md-alert-body > :first-child, .md-alert-body > :last-child),
-[data-md-typography="unified"] .md-content h2:not(.md-large-hint + *, .md-alert-body > :first-child, .md-alert-body > :last-child),
-[data-md-typography="unified"] .md-content h3:not(.md-large-hint + *, .md-alert-body > :first-child, .md-alert-body > :last-child),
-[data-md-typography="unified"] .md-content h4:not(.md-large-hint + *, .md-alert-body > :first-child, .md-alert-body > :last-child),
-[data-md-typography="unified"] .md-content h5:not(.md-large-hint + *, .md-alert-body > :first-child, .md-alert-body > :last-child),
-[data-md-typography="unified"] .md-content h6:not(.md-large-hint + *, .md-alert-body > :first-child, .md-alert-body > :last-child) {
+   hint 相邻归零、alert 首尾归零、details 细则等不在此硬拼——统一交给第二节
+   镜像细则（(0,3,0)/(0,2,2) 稳压本条），本条保持 (0,2,1) 不带排除。 */
+[data-md-typography="unified"] .md-content h1,
+[data-md-typography="unified"] .md-content h2,
+[data-md-typography="unified"] .md-content h3,
+[data-md-typography="unified"] .md-content h4,
+[data-md-typography="unified"] .md-content h5,
+[data-md-typography="unified"] .md-content h6 {
   margin-top: var(--base-size-24);
   margin-bottom: var(--base-size-16);
 }
 
 /* 字阶（github 有效值：h1 2em L210 / h2 1.5em L415 / h3 1.25em L421 / h4 1em L426；
    h5/h6 共享层改与正文同号 1em —— markdown.css L202-204）。h2/h3 上间距沿共享层
-   既有值显式镜像（markdown.css L213-218：2em / 1.75em），避免各主题基底间距漏网；
-   margin-top 与字号拆开写：字号无组件冲突不必排除，margin-top 同上条带组件排除。 */
+   既有值显式镜像（markdown.css L213-218：2em / 1.75em），避免各主题基底间距漏网。 */
 [data-md-typography="unified"] .md-content h1 {
   font-size: 2em;
 }
 [data-md-typography="unified"] .md-content h2 {
   font-size: 1.5em;
-}
-[data-md-typography="unified"] .md-content h2:not(.md-large-hint + *, .md-alert-body > :first-child, .md-alert-body > :last-child) {
   margin-top: 2em;
 }
 [data-md-typography="unified"] .md-content h3 {
   font-size: 1.25em;
-}
-[data-md-typography="unified"] .md-content h3:not(.md-large-hint + *, .md-alert-body > :first-child, .md-alert-body > :last-child) {
   margin-top: 1.75em;
 }
 [data-md-typography="unified"] .md-content h4 {
@@ -130,31 +127,40 @@
   font-weight: 600;
 }
 
-/* 列表（github 有效值：L452-457 margin 0 / padding-left 2em；ul/ol 本身无字号/行高
-   声明 → 整体跟正文呼吸，这里显式 inherit 等值镜像）。li 字号**不再单独声明**：
-   ul/ol 的 font-size: inherit（见下）已压掉基底 16px 锁，li 走继承就随
-   --md-reading-size 呼吸——给 li 显式字号反而会盖掉 em 缩放容器（.md-toc 0.9375em、
-   脚注 0.75em/0.875em）的继承值，破坏组件零变化。li 行高由上文「正文行高」规则给。
+/* 列表 · 内层：padding-left 2em（github 有效值：L452-457）+ 行高/字号复位继承。
    特异性注记：reading 基底 ol, ul:not(#…)（reading/base.css L211-216）里 ul 那半条
    的 :not() 参数带 id，容器化后是 (1,0,1)——id 位只能由 id 选择器对拼（html 这类
    类型选择器只抬第 3 位，(0,2,2) 照样输 (1,0,1)）。这里镜像基底同一排除名单借到
    id 位 → (1,2,1)：a 位 1=1、b 位 2>0，压过基底。
-   :not() 名单 = 基底的 app-chrome 名单（照抄，侧栏/右键菜单/大纲两侧行为一致）
-   + 共享层组件列表（ul.md-toc-list 要 padding:0、脚注列表要 margin-top/字号 0.875em/
-   行高 1.71——统一层 margin:0 / padding-left:2em / inherit 全是破坏，必须整体让位）；
-   名单最高特异参数仍是 #id (1,0,0)，整体维持 (1,2,1)。 */
-[data-md-typography="unified"] .md-content ul:not(#sidebar-files-menu, #context-menu, .outline-children, .md-toc-list, .footnotes-list, .vditor-footnotes),
-[data-md-typography="unified"] .md-content ol:not(#sidebar-files-menu, #context-menu, .outline-children, .md-toc-list, .footnotes-list, .vditor-footnotes) {
-  margin: 0;
+   :not() 名单 = 基底的 app-chrome 名单（照抄）+ 共享层组件列表（TOC 列表 padding:0、
+   脚注列表的字号/行高/内缩进是组件排版，必须整体让位；.footnotes * 与行高规则
+   口径一致，兜住 GitHub 形态 .footnotes 与 Vditor 形态两类脚注）。 */
+[data-md-typography="unified"] .md-content ul:not(#sidebar-files-menu, #context-menu, .outline-children, .md-toc-list, .footnotes-list, .vditor-footnotes, .footnotes *),
+[data-md-typography="unified"] .md-content ol:not(#sidebar-files-menu, #context-menu, .outline-children, .md-toc-list, .footnotes-list, .vditor-footnotes, .footnotes *) {
   padding-left: 2em;
   line-height: inherit;
   font-size: inherit;
 }
 
-/* 引用块（github 有效值：L445-447 margin 0 / padding 0 1em）；行高复位继承
+/* 列表 · 外边距：github 有效值 = L546-556 同分覆盖链的最终值（margin-top 0 /
+   margin-bottom var(--base-size-16)，覆盖 L454-455 的全零）。margin-left/right 不碰
+   （UA 默认 0，与 github 一致；避免简写压掉 details 内列表的 1.25em 缩进）。
+   排除嵌套列表（ul ul 等四式，github L665-671 归零保持基底 (0,1,2) 生效）与
+   组件列表（同上）。本条 margin 不需要借 id（基底的 (1,0,1) 规则不声明 margin），
+   故 (0,2,1) 即可。 */
+[data-md-typography="unified"] .md-content ul:not(ul ul, ul ol, ol ul, ol ol, .md-toc-list, .footnotes-list, .vditor-footnotes, .footnotes *),
+[data-md-typography="unified"] .md-content ol:not(ul ul, ul ol, ol ul, ol ol, .md-toc-list, .footnotes-list, .vditor-footnotes, .footnotes *) {
+  margin-top: 0;
+  margin-bottom: var(--base-size-16);
+}
+
+/* 引用块（github 有效值：L445-450 margin: 0 被 L546-556 覆盖成 top 0 /
+   bottom var(--base-size-16)；padding 0 1em 是原样声明）。LR 不碰——details 内引用
+   的 1.25em 缩进靠这个保住；嵌套引用的 0.5em 与首尾归零见第二节。行高复位继承
    （reading 基底 1、modern 各异 → 复位）。底色/竖条是装饰，不碰。 */
 [data-md-typography="unified"] .md-content blockquote {
-  margin: 0;
+  margin-top: 0;
+  margin-bottom: var(--base-size-16);
   padding: 0 1em;
   line-height: inherit;
 }
@@ -190,7 +196,66 @@
   padding: 0;
 }
 
-/* ══════════════ 二、正文字体切换层（[data-md-font] 门控） ══════════════
+/* ══════════════ 二、排版统一层 · 镜像细则 ══════════════
+   以下每条都是「github 当前有效值」的组成部分——基础规则同分压掉它们之后必须
+   抢回来的最终生效值。统一形态 [attr] .md-content <github/共享层原选择器>，
+   (0,2,2)/(0,3,x) 稳压第一节基础规则 (0,2,1)，来源逐条注明。 */
+
+/* li 内段落上间距 16px（github-markdown.css L673-675 li > p，被基础 p 的
+   margin-top: 0 压掉 → 镜像 (0,2,2)） */
+[data-md-typography="unified"] .md-content li > p {
+  margin-top: var(--base-size-16);
+}
+
+/* 引用块首尾子元素归零（github L558-560 / L562-564 blockquote > :first-child /
+   > :last-child，(0,1,2) 被基础 p/标题 margin 压掉 → 镜像 (0,3,1)） */
+[data-md-typography="unified"] .md-content blockquote > :first-child {
+  margin-top: 0;
+}
+[data-md-typography="unified"] .md-content blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+/* 单元格末元素归零（github L708-710 table td > :last-child → 镜像 (0,3,2)） */
+[data-md-typography="unified"] .md-content table td > :last-child {
+  margin-bottom: 0;
+}
+
+/* hint 相邻归零 / alert 首尾归零（markdown.css L405 .md-large-hint + *、L616/L620
+   .md-alert-body > :first-child / > :last-child 的有效值 → 镜像 (0,3,0)，同分源序
+   后于共享层，且稳压基础 margin (0,2,1)） */
+[data-md-typography="unified"] .md-content .md-large-hint + *,
+[data-md-typography="unified"] .md-content .md-alert-body > :first-child {
+  margin-top: 0;
+}
+[data-md-typography="unified"] .md-content .md-alert-body > :last-child {
+  margin-bottom: 0;
+}
+
+/* details 展开内容细则（markdown.css L678-688：summary ~ * 左缩进 1.25em 由
+   「基础规则不碰 LR」保住，这里镜像后两条——summary + * 上隙 0.5em、末元素归零，
+   (0,2,2)/(0,3,1) 抢回被基础 p/标题/列表 margin 压掉的部分） */
+[data-md-typography="unified"] .md-content details > summary + * {
+  margin-top: calc(var(--md-reading-size) * 0.5);
+}
+[data-md-typography="unified"] .md-content details > :last-child {
+  margin-bottom: 0;
+}
+
+/* 嵌套引用上下外边距 0.5em（markdown.css L798-803 blockquote blockquote，
+   (0,2,1) 同分输给基础 blockquote 的源序 → 镜像 (0,2,2)） */
+[data-md-typography="unified"] .md-content blockquote blockquote {
+  margin-top: 0.5em;
+  margin-bottom: 0.5em;
+}
+
+/* emoji 拟声词 0.9em（markdown.css L765-769 code.md-emoji-code 的有效字号，
+   (0,2,0) 被基础 code 0.85em 压掉 → 镜像 (0,3,1)） */
+[data-md-typography="unified"] .md-content code.md-emoji-code {
+  font-size: 0.9em;
+}
+
+/* ══════════════ 三、正文字体切换层（[data-md-font] 门控） ══════════════
    三档各把 --md-body-font 重绑到 tokens.css 的一个栈，容器与正文元素统一消费。
    仅作用正文与标题（含列表/引用/表格/图注等正文类元素）；code / pre / kbd / samp
    保持等宽、不参与切换。「跟随主题」（theme）= 根上不写属性 = 一条规则都不生效。 */
