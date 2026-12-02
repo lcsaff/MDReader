@@ -302,10 +302,23 @@ export type SidebarView = "recent" | "tree";
 /** 渲染主题三态（正文观感层，Rust: render_theme）。默认 github = 现状 GitHub 观感 */
 export type RenderTheme = "github" | "reading" | "modern";
 
+/**
+ * 正文字体四态（Rust: render_font）。theme = 各主题自带字体（默认，零变化）；
+ * 其余三档强制指定，仅作用正文与标题，code/pre/kbd/samp 恒等宽。
+ */
+export type RenderFont = "theme" | "sans" | "serif" | "mono";
+
 export interface Settings {
   theme: Theme;
   /** 渲染主题（正文+界面一体换肤；Rust: render_theme；默认 github = 现状观感，零变化） */
   renderTheme: RenderTheme;
+  /**
+   * 排版一致性开关（Rust: unified_typography）：开启后 reading/modern 排版度量
+   * 强制取 github 有效值，装饰保留；默认 false = 各走各的默认，零变化。
+   */
+  unifiedTypography: boolean;
+  /** 正文字体（Rust: render_font；默认 theme = 各主题自带） */
+  renderFont: RenderFont;
   /** 界面基准字号 14–20px（顶栏/侧栏/状态栏/设置等 chrome 文字；默认 16 = 现状观感；Rust: ui_font_size） */
   uiFontSize: number;
   /** 内容字号档位 14–20px（正文渲染基准；DG 6.7；Rust: font_size） */
@@ -345,6 +358,8 @@ export interface Settings {
 const SETTINGS_KEY_MAP: Record<keyof Settings, true> = {
   theme: true,
   renderTheme: true,
+  unifiedTypography: true,
+  renderFont: true,
   uiFontSize: true,
   fontSize: true,
   zoomPercent: true,
