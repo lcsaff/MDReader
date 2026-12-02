@@ -32,6 +32,7 @@ import {
   hasLegacySettingsKeys,
   migrateSettings,
   readingStyleVars,
+  renderRootAttrs,
 } from "./settings";
 
 /** 与 src-tauri/src/settings.rs 的 Settings 字段逐字对应（camelCase 序列化后） */
@@ -243,5 +244,28 @@ describe("正文字体 renderFont", () => {
   it("未知值回落 theme，不抛错", () => {
     expect(migrateSettings({ renderFont: "neon" }).renderFont).toBe("theme");
     expect(migrateSettings({ renderFont: 42 }).renderFont).toBe("theme");
+  });
+});
+
+describe("renderRootAttrs 根属性片段（导出/打印文档根镜像）", () => {
+  it("全默认：只有 data-md-style（缺省 = 不写，零变化不变式）", () => {
+    expect(
+      renderRootAttrs({ renderTheme: "github", unifiedTypography: false, renderFont: "theme" }),
+    ).toBe(' data-md-style="github"');
+  });
+
+  it("unifiedTypography 开启追加 data-md-typography=\"unified\"", () => {
+    expect(
+      renderRootAttrs({ renderTheme: "reading", unifiedTypography: true, renderFont: "theme" }),
+    ).toBe(' data-md-style="reading" data-md-typography="unified"');
+  });
+
+  it("renderFont 非 theme 追加 data-md-font，顺序固定 style → typography → font", () => {
+    expect(
+      renderRootAttrs({ renderTheme: "modern", unifiedTypography: true, renderFont: "serif" }),
+    ).toBe(' data-md-style="modern" data-md-typography="unified" data-md-font="serif"');
+    expect(
+      renderRootAttrs({ renderTheme: "modern", unifiedTypography: false, renderFont: "mono" }),
+    ).toBe(' data-md-style="modern" data-md-font="mono"');
   });
 });

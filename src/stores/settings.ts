@@ -374,6 +374,18 @@ export function applyThemeAttribute(theme: Theme): ResolvedTheme {
   return theme === "system" ? systemResolvedTheme() : theme;
 }
 
+/* ── 渲染根属性名（applyXxxAttribute 与 renderRootAttrs 共用的契约字面量） ── */
+/* 这些名字是 typography.css 门控选择器的契约，抽取成模块常量保证
+   「写 DOM」与「拼文档根属性串」两处永远同名，不许再各写一份。 */
+
+/** 渲染主题根属性：三套主题 CSS 全挂在它的前缀选择器下 */
+const ATTR_RENDER_STYLE = "data-md-style";
+/** 排版一致性根属性：开启态取值恒为 TYPOGRAPHY_UNIFIED，关闭 = 不写 */
+const ATTR_TYPOGRAPHY = "data-md-typography";
+const TYPOGRAPHY_UNIFIED = "unified";
+/** 正文字体根属性：theme（跟随主题）= 不写 */
+const ATTR_RENDER_FONT = "data-md-font";
+
 /**
  * 把渲染主题落到 <html data-md-style>：三套主题 CSS 靠此属性前缀选择器隔离，
  * 切换是纯 CSS 属性切换（瞬时、无重渲染、不动滚动）。
@@ -381,7 +393,7 @@ export function applyThemeAttribute(theme: Theme): ResolvedTheme {
  */
 export function applyRenderThemeAttribute(renderTheme: RenderTheme): void {
   if (typeof document !== "undefined") {
-    document.documentElement.setAttribute("data-md-style", renderTheme);
+    document.documentElement.setAttribute(ATTR_RENDER_STYLE, renderTheme);
   }
 }
 
@@ -392,9 +404,9 @@ export function applyRenderThemeAttribute(renderTheme: RenderTheme): void {
 export function applyTypographyAttribute(unifiedTypography: boolean): void {
   if (typeof document !== "undefined") {
     if (unifiedTypography) {
-      document.documentElement.setAttribute("data-md-typography", "unified");
+      document.documentElement.setAttribute(ATTR_TYPOGRAPHY, TYPOGRAPHY_UNIFIED);
     } else {
-      document.documentElement.removeAttribute("data-md-typography");
+      document.documentElement.removeAttribute(ATTR_TYPOGRAPHY);
     }
   }
 }
@@ -406,9 +418,9 @@ export function applyTypographyAttribute(unifiedTypography: boolean): void {
 export function applyFontAttribute(renderFont: RenderFont): void {
   if (typeof document !== "undefined") {
     if (renderFont === "theme") {
-      document.documentElement.removeAttribute("data-md-font");
+      document.documentElement.removeAttribute(ATTR_RENDER_FONT);
     } else {
-      document.documentElement.setAttribute("data-md-font", renderFont);
+      document.documentElement.setAttribute(ATTR_RENDER_FONT, renderFont);
     }
   }
 }
@@ -423,9 +435,9 @@ export function renderRootAttrs(state: {
   renderFont: RenderFont;
 }): string {
   return (
-    ` data-md-style="${state.renderTheme}"` +
-    (state.unifiedTypography ? ' data-md-typography="unified"' : "") +
-    (state.renderFont === "theme" ? "" : ` data-md-font="${state.renderFont}"`)
+    ` ${ATTR_RENDER_STYLE}="${state.renderTheme}"` +
+    (state.unifiedTypography ? ` ${ATTR_TYPOGRAPHY}="${TYPOGRAPHY_UNIFIED}"` : "") +
+    (state.renderFont === "theme" ? "" : ` ${ATTR_RENDER_FONT}="${state.renderFont}"`)
   );
 }
 
