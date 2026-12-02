@@ -38,6 +38,8 @@ import {
 const RUST_WIRE_KEYS = [
   "theme",
   "renderTheme",
+  "unifiedTypography",
+  "renderFont",
   "uiFontSize",
   "fontSize",
   "zoomPercent",
@@ -209,5 +211,37 @@ describe("renderTheme 渲染主题", () => {
   it("未知 renderTheme 回落 github，不报错", () => {
     expect(migrateSettings({ renderTheme: "neon" }).renderTheme).toBe("github");
     expect(migrateSettings({ renderTheme: 42 }).renderTheme).toBe("github");
+  });
+});
+
+describe("排版一致性开关 unifiedTypography", () => {
+  it("缺失时回落默认 false（= 默认零变化）", () => {
+    expect(migrateSettings({}).unifiedTypography).toBe(false);
+  });
+
+  it("boolean 原样保留", () => {
+    expect(migrateSettings({ unifiedTypography: true }).unifiedTypography).toBe(true);
+  });
+
+  it("脏值回落 false，不抛错", () => {
+    expect(migrateSettings({ unifiedTypography: "yes" }).unifiedTypography).toBe(false);
+    expect(migrateSettings({ unifiedTypography: 42 }).unifiedTypography).toBe(false);
+  });
+});
+
+describe("正文字体 renderFont", () => {
+  it("缺失时回落默认 theme（跟随主题）", () => {
+    expect(migrateSettings({}).renderFont).toBe("theme");
+  });
+
+  it("合法值原样保留", () => {
+    expect(migrateSettings({ renderFont: "sans" }).renderFont).toBe("sans");
+    expect(migrateSettings({ renderFont: "serif" }).renderFont).toBe("serif");
+    expect(migrateSettings({ renderFont: "mono" }).renderFont).toBe("mono");
+  });
+
+  it("未知值回落 theme，不抛错", () => {
+    expect(migrateSettings({ renderFont: "neon" }).renderFont).toBe("theme");
+    expect(migrateSettings({ renderFont: 42 }).renderFont).toBe("theme");
   });
 });

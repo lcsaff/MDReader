@@ -18,6 +18,7 @@ import type {
   FrontmatterDisplay,
   ReadingStyleVars,
   ReadingWidth,
+  RenderFont,
   RenderTheme,
   ResolvedTheme,
   Settings,
@@ -74,6 +75,12 @@ export const READING_WIDTHS: readonly ReadingWidth[] = ["fluid", "medium", "wide
 export const RENDER_THEMES: readonly RenderTheme[] = ["github", "reading", "modern"];
 
 /**
+ * 正文字体四档（设置页顺序取此表 = 迁移白名单 = UI 顺序，单一源）。
+ * 默认 theme = 各主题自带字体，存量用户零变化。
+ */
+export const RENDER_FONTS: readonly RenderFont[] = ["theme", "sans", "serif", "mono"];
+
+/**
  * 左栏宽度（DG 5.2）。此前 uiState（200–360）、tokens.css（264–420）、Rust（260）
  * 三处打架，本次按 UPGRADE_PLAN 4.3 与全局契约统一为 264–420，默认 280（= tokens.css）。
  */
@@ -98,6 +105,8 @@ export const DEFAULT_WINDOW_GEOMETRY: WindowGeometry = {
 export const DEFAULT_SETTINGS: Settings = {
   theme: "system",
   renderTheme: "github",
+  unifiedTypography: false,
+  renderFont: "theme",
   uiFontSize: UI_FONT_SIZE_DEFAULT,
   fontSize: FONT_SIZE_DEFAULT,
   zoomPercent: ZOOM_DEFAULT,
@@ -124,6 +133,10 @@ interface SettingsState extends Settings {
   setTheme: (theme: Theme) => void;
   /** 切换渲染主题（正文+界面一体换肤，落到 <html data-md-style>，纯 CSS 属性切换、瞬时生效） */
   setRenderTheme: (renderTheme: RenderTheme) => void;
+  /** 排版一致性（reading/modern 排版度量强制取 github 有效值，落到 <html data-md-typography>） */
+  setUnifiedTypography: (unified: boolean) => void;
+  /** 正文字体（仅正文与标题，code/pre/kbd/samp 恒等宽，落到 <html data-md-font>） */
+  setRenderFont: (renderFont: RenderFont) => void;
   /** 状态栏月亮钮：system → light → dark → system（UPGRADE_PLAN 1.5） */
   cycleTheme: () => void;
   setResolvedTheme: (theme: ResolvedTheme) => void;
@@ -265,6 +278,12 @@ export function migrateSettings(raw: unknown): Settings {
   return {
     theme: pickEnum(raw["theme"], THEMES, DEFAULT_SETTINGS.theme),
     renderTheme: pickEnum(raw["renderTheme"], RENDER_THEMES, DEFAULT_SETTINGS.renderTheme),
+    // 旧配置（≤ 本批次）没有这两个键：pickBoolean/pickEnum 落到默认 false / theme
+    unifiedTypography: pickBoolean(
+      raw["unifiedTypography"],
+      DEFAULT_SETTINGS.unifiedTypography,
+    ),
+    renderFont: pickEnum(raw["renderFont"], RENDER_FONTS, DEFAULT_SETTINGS.renderFont),
     // 旧配置（≤ 本批次）没有这个键，pickNumber 落到默认 16 = 现状观感
     uiFontSize: pickNumber(
       raw["uiFontSize"],
@@ -364,6 +383,50 @@ export function applyRenderThemeAttribute(renderTheme: RenderTheme): void {
   if (typeof document !== "undefined") {
     document.documentElement.setAttribute("data-md-style", renderTheme);
   }
+}
+
+/**
+ * 把排版一致性落到 <html data-md-typography="unified">：开启 = 排版统一层生效，
+ * 关闭 = 移除属性（各走各的默认）。导出/打印/长图由 renderRootAttrs 镜像同一属性。
+ */
+export function applyTypographyAttribute(unifiedTypography: boolean): void {
+  if (typeof document !== "undefined") {
+    if (unifiedTypography) {
+      document.documentElement.setAttribute("data-md-typography", "unified");
+    } else {
+      document.documentElement.removeAttribute("data-md-typography");
+    }
+  }
+}
+
+/**
+ * 把正文字体落到 <html data-md-font="sans|serif|mono">：theme = 移除属性（跟随主题）。
+ * 同上，导出/打印/长图由 renderRootAttrs 镜像。
+ */
+export function applyFontAttribute(renderFont: RenderFont): void {
+  if (typeof document !== "undefined") {
+    if (renderFont === "theme") {
+      document.documentElement.removeAttribute("data-md-font");
+    } else {
+      document.documentElement.setAttribute("data-md-font", renderFont);
+    }
+  }
+}
+
+/**
+ * 渲染根属性片段（导出/打印文档根镜像用）。与 applyXxxAttribute 同一套属性名与
+ * 「缺省 = 不写」语义——属性名是 typography.css 门控的契约，两处不许各写一份。
+ */
+export function renderRootAttrs(state: {
+  renderTheme: RenderTheme;
+  unifiedTypography: boolean;
+  renderFont: RenderFont;
+}): string {
+  return (
+    ` data-md-style="${state.renderTheme}"` +
+    (state.unifiedTypography ? ' data-md-typography="unified"' : "") +
+    (state.renderFont === "theme" ? "" : ` data-md-font="${state.renderFont}"`)
+  );
 }
 
 let disposeSystemThemeWatch: (() => void) | null = null;
@@ -477,6 +540,8 @@ function snapshotSettings(): Settings {
   return {
     theme: state.theme,
     renderTheme: state.renderTheme,
+    unifiedTypography: state.unifiedTypography,
+    renderFont: state.renderFont,
     uiFontSize: state.uiFontSize,
     fontSize: state.fontSize,
     zoomPercent: state.zoomPercent,
@@ -529,6 +594,8 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       resolvedTheme: applyThemeAttribute(settings.theme),
     });
     applyRenderThemeAttribute(settings.renderTheme);
+    applyTypographyAttribute(settings.unifiedTypography);
+    applyFontAttribute(settings.renderFont);
     applyViewStyles(settings.zoomPercent, settings.uiFontSize);
     startSystemThemeWatch();
 
@@ -546,6 +613,18 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   setRenderTheme: (renderTheme) => {
     set({ renderTheme });
     applyRenderThemeAttribute(renderTheme);
+    persist();
+  },
+
+  setUnifiedTypography: (unified) => {
+    set({ unifiedTypography: unified });
+    applyTypographyAttribute(unified);
+    persist();
+  },
+
+  setRenderFont: (renderFont) => {
+    set({ renderFont });
+    applyFontAttribute(renderFont);
     persist();
   },
 
