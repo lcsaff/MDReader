@@ -28,10 +28,11 @@
 
 import { t } from "../i18n/zh-CN";
 import { renderMarkdown } from "./preview";
-import { useSettingsStore } from "../stores/settings";
+import { renderRootAttrs, useSettingsStore } from "../stores/settings";
 import type {
   FileEncoding,
   FrontmatterDisplay,
+  RenderFont,
   RenderTheme,
   ResolvedTheme,
 } from "../types";
@@ -466,13 +467,17 @@ export function buildDocument(params: {
   theme: ResolvedTheme;
   /** 渲染主题（settings.renderTheme）：主题规则全挂在 [data-md-style] 前缀下，根上不写就全丢 */
   renderTheme: RenderTheme;
+  /** 排版一致性（settings.unifiedTypography）：true 时根上带 data-md-typography="unified" */
+  unifiedTypography: boolean;
+  /** 正文字体（settings.renderFont）：非 theme 时根上带 data-md-font="…"，缺省 = 不写 */
+  renderFont: RenderFont;
   styles: string;
   body: string;
 }): string {
   const title = escapeHtml(params.title.trim() === "" ? t.app.name : params.title.trim(), true);
   return [
     "<!doctype html>",
-    `<html lang="zh-CN" data-theme="${params.theme}" data-md-style="${params.renderTheme}">`,
+    `<html lang="zh-CN" data-theme="${params.theme}"${renderRootAttrs(params)}>`,
     "<head>",
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
@@ -554,10 +559,13 @@ export async function buildHtmlExport(
     const inlineFonts = stage.host.querySelector(".katex, .katex-display") !== null;
     const styles = await collectInlineStyles(inlineFonts);
 
+    const settings = useSettingsStore.getState();
     const html = buildDocument({
       title: options.title,
       theme,
-      renderTheme: useSettingsStore.getState().renderTheme,
+      renderTheme: settings.renderTheme,
+      unifiedTypography: settings.unifiedTypography,
+      renderFont: settings.renderFont,
       styles,
       body: stage.host.innerHTML,
     });

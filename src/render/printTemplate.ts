@@ -38,7 +38,7 @@ import {
   exportHtml,
   readMarkdown,
 } from "../services/ipc";
-import { applyRenderThemeAttribute, useSettingsStore } from "../stores/settings";
+import { applyRenderThemeAttribute, renderRootAttrs, useSettingsStore } from "../stores/settings";
 import type {
   ExportHtmlMode,
   FrontmatterDisplay,
@@ -538,8 +538,9 @@ export async function buildPrintDocument(
     return [
       "<!doctype html>",
       // data-theme 写死 light：打印恒用浅色，理由见文件头注释；
-      // data-md-style 跟随 settings.renderTheme，排版主题与阅读区同源（样式同源的命门）
-      `<html lang="zh-CN" data-theme="light" data-md-style="${useSettingsStore.getState().renderTheme}">`,
+      // data-md-style / data-md-typography / data-md-font 经 renderRootAttrs 跟随
+      // settings 镜像，排版与字体跟阅读区同源（样式同源的命门）
+      `<html lang="zh-CN" data-theme="light"${renderRootAttrs(useSettingsStore.getState())}>`,
       "<head>",
       '<meta charset="utf-8">',
       `<title>${escapeHtml(title, false)}</title>`,
