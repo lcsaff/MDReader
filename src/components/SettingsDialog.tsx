@@ -58,6 +58,7 @@ import { openExternal, type AppInfo } from "../services/ipc";
 import {
   FONT_SIZE_PRESETS,
   READING_WIDTHS,
+  RENDER_FONTS,
   RENDER_THEMES,
   UI_FONT_SIZE_PRESETS,
   ZOOM_PRESETS,
@@ -67,6 +68,7 @@ import type {
   ExportHtmlMode,
   FrontmatterDisplay,
   ReadingWidth,
+  RenderFont,
   RenderTheme,
   Theme,
 } from "../types";
@@ -217,6 +219,29 @@ const RENDER_THEME_LABELS: Record<RenderTheme, string> = {
 const RENDER_THEME_OPTIONS: readonly ChipOption<RenderTheme>[] = RENDER_THEMES.map(
   (theme) => ({ value: theme, label: RENDER_THEME_LABELS[theme] }),
 );
+
+const RENDER_FONT_LABELS: Record<RenderFont, string> = {
+  theme: t.settingsDialog.renderFontTheme,
+  sans: t.settingsDialog.renderFontSans,
+  serif: t.settingsDialog.renderFontSerif,
+  mono: t.settingsDialog.renderFontMono,
+};
+
+/** 顺序取自 store 的 RENDER_FONTS（白名单与 UI 顺序共用一张表） */
+const RENDER_FONT_OPTIONS: readonly ChipOption<RenderFont>[] = RENDER_FONTS.map(
+  (font) => ({ value: font, label: RENDER_FONT_LABELS[font] }),
+);
+
+/**
+ * unifiedTypography 是 boolean，分段控件要的是可当 key 的字面量。
+ * 两档标签直接说后果（同 codeWrap 的做法），不写「开 / 关」。
+ */
+type TypographyValue = "unified" | "per-theme";
+
+const TYPOGRAPHY_OPTIONS: readonly ChipOption<TypographyValue>[] = [
+  { value: "unified", label: t.settingsDialog.typographyUnifyOn },
+  { value: "per-theme", label: t.settingsDialog.typographyUnifyOff },
+];
 
 /**
  * codeWrap 是 boolean，但分段控件要的是可当 key 的字面量。
@@ -383,6 +408,8 @@ export function SettingsDialog({
   const codeWrap = useSettingsStore((state) => state.codeWrap);
   const frontmatterDisplay = useSettingsStore((state) => state.frontmatterDisplay);
   const htmlExportMode = useSettingsStore((state) => state.htmlExportMode);
+  const unifiedTypography = useSettingsStore((state) => state.unifiedTypography);
+  const renderFont = useSettingsStore((state) => state.renderFont);
 
   const setTheme = useSettingsStore((state) => state.setTheme);
   const setUiFontSize = useSettingsStore((state) => state.setUiFontSize);
@@ -393,6 +420,8 @@ export function SettingsDialog({
   const setCodeWrap = useSettingsStore((state) => state.setCodeWrap);
   const setFrontmatterDisplay = useSettingsStore((state) => state.setFrontmatterDisplay);
   const setHtmlExportMode = useSettingsStore((state) => state.setHtmlExportMode);
+  const setUnifiedTypography = useSettingsStore((state) => state.setUnifiedTypography);
+  const setRenderFont = useSettingsStore((state) => state.setRenderFont);
 
   /**
    * 当前分区。刻意**不持久化**：设置页每次都从「外观」开始，
@@ -558,6 +587,35 @@ export function SettingsDialog({
                     value={renderTheme}
                     options={RENDER_THEME_OPTIONS}
                     onSelect={setRenderTheme}
+                  />
+                </SettingRow>
+
+                {/* 排版一致性与渲染主题相邻：它改的正是这套主题的排版度量口径；
+                    开关形态同 codeWrap（两档分段、标签说后果） */}
+                <SettingRow
+                  label={t.settingsDialog.typographyUnify}
+                  hint={t.settingsDialog.typographyUnifyHint}
+                >
+                  <SegmentedGroup
+                    label={t.settingsDialog.typographyUnify}
+                    value={unifiedTypography ? "unified" : "per-theme"}
+                    options={TYPOGRAPHY_OPTIONS}
+                    onSelect={(value) => {
+                      setUnifiedTypography(value === "unified");
+                    }}
+                  />
+                </SettingRow>
+
+                {/* 正文字体独立于排版一致性（开关不含字体：开启 + 跟随主题时阅读风仍衬线） */}
+                <SettingRow
+                  label={t.settingsDialog.renderFont}
+                  hint={t.settingsDialog.renderFontHint}
+                >
+                  <SegmentedGroup
+                    label={t.settingsDialog.renderFont}
+                    value={renderFont}
+                    options={RENDER_FONT_OPTIONS}
+                    onSelect={setRenderFont}
                   />
                 </SettingRow>
 

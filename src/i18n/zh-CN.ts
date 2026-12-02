@@ -768,6 +768,21 @@ export const zhCN = {
     renderThemeReading: "阅读风",
     renderThemeModern: "现代风",
 
+    /* 排版一致性（开启后 reading/modern 排版度量强制取 github 有效值，装饰保留） */
+    typographyUnify: "排版一致性",
+    typographyUnifyHint:
+      "开启后阅读风/现代风的行高、字阶、字重、间距与克制风一致，配色与装饰保持各主题",
+    typographyUnifyOn: "强制一致",
+    typographyUnifyOff: "各主题默认",
+
+    /* 正文字体（仅作用正文与标题，代码块恒等宽） */
+    renderFont: "正文字体",
+    renderFontHint: "仅影响正文与标题，代码块保持等宽",
+    renderFontTheme: "跟随主题",
+    renderFontSans: "无衬线",
+    renderFontSerif: "衬线",
+    renderFontMono: "等宽",
+
     /* 代码折行（两档标签直接说后果，不写"开 / 关"） */
     codeWrap: "代码块折行",
     codeWrapOn: "折行",
