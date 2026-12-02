@@ -37,7 +37,6 @@ import { collectSheet, buildDocument } from "./htmlExport";
 const base = {
   title: "测试文档",
   theme: "light" as const,
-  unifiedTypography: false,
   renderFont: "theme" as const,
   styles: "",
   body: "<p>正文</p>",
@@ -56,22 +55,11 @@ describe("导出文档样式同源（data-md-style）", () => {
     );
   });
 
-  it("unifiedTypography=true 时 <html> 带 data-md-typography=\"unified\"", () => {
-    expect(
-      buildDocument({ ...base, renderTheme: "reading", unifiedTypography: true }),
-    ).toContain(
-      '<html lang="zh-CN" data-theme="light" data-md-style="reading" data-md-typography="unified">',
-    );
-  });
-
   it("renderFont 非 theme 时带 data-md-font；theme（默认）不带", () => {
     expect(buildDocument({ ...base, renderTheme: "github", renderFont: "serif" })).toContain(
       'data-md-style="github" data-md-font="serif">',
     );
     expect(buildDocument({ ...base, renderTheme: "github" })).not.toContain("data-md-font");
-    expect(buildDocument({ ...base, renderTheme: "github" })).not.toContain(
-      "data-md-typography",
-    );
   });
 });
 

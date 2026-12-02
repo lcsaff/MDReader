@@ -39,7 +39,6 @@ import {
 const RUST_WIRE_KEYS = [
   "theme",
   "renderTheme",
-  "unifiedTypography",
   "renderFont",
   "uiFontSize",
   "fontSize",
@@ -215,21 +214,6 @@ describe("renderTheme 渲染主题", () => {
   });
 });
 
-describe("排版一致性开关 unifiedTypography", () => {
-  it("缺失时回落默认 false（= 默认零变化）", () => {
-    expect(migrateSettings({}).unifiedTypography).toBe(false);
-  });
-
-  it("boolean 原样保留", () => {
-    expect(migrateSettings({ unifiedTypography: true }).unifiedTypography).toBe(true);
-  });
-
-  it("脏值回落 false，不抛错", () => {
-    expect(migrateSettings({ unifiedTypography: "yes" }).unifiedTypography).toBe(false);
-    expect(migrateSettings({ unifiedTypography: 42 }).unifiedTypography).toBe(false);
-  });
-});
-
 describe("正文字体 renderFont", () => {
   it("缺失时回落默认 theme（跟随主题）", () => {
     expect(migrateSettings({}).renderFont).toBe("theme");
@@ -249,23 +233,17 @@ describe("正文字体 renderFont", () => {
 
 describe("renderRootAttrs 根属性片段（导出/打印文档根镜像）", () => {
   it("全默认：只有 data-md-style（缺省 = 不写，零变化不变式）", () => {
-    expect(
-      renderRootAttrs({ renderTheme: "github", unifiedTypography: false, renderFont: "theme" }),
-    ).toBe(' data-md-style="github"');
+    expect(renderRootAttrs({ renderTheme: "github", renderFont: "theme" })).toBe(
+      ' data-md-style="github"',
+    );
   });
 
-  it("unifiedTypography 开启追加 data-md-typography=\"unified\"", () => {
-    expect(
-      renderRootAttrs({ renderTheme: "reading", unifiedTypography: true, renderFont: "theme" }),
-    ).toBe(' data-md-style="reading" data-md-typography="unified"');
-  });
-
-  it("renderFont 非 theme 追加 data-md-font，顺序固定 style → typography → font", () => {
-    expect(
-      renderRootAttrs({ renderTheme: "modern", unifiedTypography: true, renderFont: "serif" }),
-    ).toBe(' data-md-style="modern" data-md-typography="unified" data-md-font="serif"');
-    expect(
-      renderRootAttrs({ renderTheme: "modern", unifiedTypography: false, renderFont: "mono" }),
-    ).toBe(' data-md-style="modern" data-md-font="mono"');
+  it("renderFont 非 theme 追加 data-md-font，顺序固定 style → font", () => {
+    expect(renderRootAttrs({ renderTheme: "modern", renderFont: "serif" })).toBe(
+      ' data-md-style="modern" data-md-font="serif"',
+    );
+    expect(renderRootAttrs({ renderTheme: "modern", renderFont: "mono" })).toBe(
+      ' data-md-style="modern" data-md-font="mono"',
+    );
   });
 });

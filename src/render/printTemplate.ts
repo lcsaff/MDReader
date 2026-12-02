@@ -538,7 +538,7 @@ export async function buildPrintDocument(
     return [
       "<!doctype html>",
       // data-theme 写死 light：打印恒用浅色，理由见文件头注释；
-      // data-md-style / data-md-typography / data-md-font 经 renderRootAttrs 跟随
+      // data-md-style / data-md-font 经 renderRootAttrs 跟随
       // settings 镜像，排版与字体跟阅读区同源（样式同源的命门）
       `<html lang="zh-CN" data-theme="light"${renderRootAttrs(useSettingsStore.getState())}>`,
       "<head>",

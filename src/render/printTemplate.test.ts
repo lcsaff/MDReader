@@ -3,7 +3,7 @@
  *
  * 「样式同源」依赖一条两段式语义链，两段都要锁住：
  *   ① buildPrintDocument 的 <html> 携带 renderRootAttrs 产物——data-md-style 恒有，
- *      data-md-typography / data-md-font 缺省 = 不写（与阅读区根属性同一套语义）；
+ *      data-md-font 缺省 = 不写（与阅读区根属性同一套语义）；
  *   ② mountPrintDocument 把 <html> 的**全部**属性搬到目标文档根，data-md-* 一个不丢。
  * longImage.ts 刻意复用这两个函数而不另起渲染路径，长图文档根的镜像由此继承。
  *
@@ -85,33 +85,27 @@ import { useSettingsStore } from "../stores/settings";
 import type { RenderFont, RenderTheme } from "../types";
 import { buildPrintDocument, mountPrintDocument } from "./printTemplate";
 
-/** 按需设定三个根属性开关（直接 setState，不走 setter，避免触发持久化） */
-function setRootSettings(
-  renderTheme: RenderTheme,
-  unified: boolean,
-  renderFont: RenderFont,
-): void {
-  useSettingsStore.setState({ renderTheme, unifiedTypography: unified, renderFont });
+/** 按需设定两个根属性开关（直接 setState，不走 setter，避免触发持久化） */
+function setRootSettings(renderTheme: RenderTheme, renderFont: RenderFont): void {
+  useSettingsStore.setState({ renderTheme, renderFont });
 }
 
 describe("打印文档根属性镜像（长图镜像语义）", () => {
   it("buildPrintDocument 的 <html> 携带 renderRootAttrs 产物；缺省 = 不写", async () => {
-    setRootSettings("github", false, "theme");
+    setRootSettings("github", "theme");
     const plain = await buildPrintDocument("# 标题", { includeToc: false, baseDir: null });
     expect(plain).toContain('<html lang="zh-CN" data-theme="light" data-md-style="github">');
-    expect(plain).not.toContain("data-md-typography");
     expect(plain).not.toContain("data-md-font");
 
-    setRootSettings("reading", true, "serif");
+    setRootSettings("reading", "serif");
     const full = await buildPrintDocument("# 标题", { includeToc: false, baseDir: null });
     expect(full).toContain(
-      '<html lang="zh-CN" data-theme="light" data-md-style="reading"' +
-        ' data-md-typography="unified" data-md-font="serif">',
+      '<html lang="zh-CN" data-theme="light" data-md-style="reading" data-md-font="serif">',
     );
   });
 
   it("mountPrintDocument 把 <html> 的 data-md-* 属性全量搬到目标文档根", async () => {
-    setRootSettings("modern", true, "mono");
+    setRootSettings("modern", "mono");
     const html = await buildPrintDocument("# 标题", { includeToc: false, baseDir: null });
 
     mountPrintDocument(html);
@@ -119,7 +113,6 @@ describe("打印文档根属性镜像（长图镜像语义）", () => {
     expect(targetRoot.attributes.get("lang")).toBe("zh-CN");
     expect(targetRoot.attributes.get("data-theme")).toBe("light");
     expect(targetRoot.attributes.get("data-md-style")).toBe("modern");
-    expect(targetRoot.attributes.get("data-md-typography")).toBe("unified");
     expect(targetRoot.attributes.get("data-md-font")).toBe("mono");
   });
 });

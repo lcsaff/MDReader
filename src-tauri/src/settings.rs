@@ -377,8 +377,6 @@ pub struct Settings {
     pub theme: ThemeMode,
     /// 正文渲染主题（默认 github = 现状观感）
     pub render_theme: RenderTheme,
-    /// 排版一致性开关（true = reading/modern 排版度量强制取 github 有效值，默认 false）
-    pub unified_typography: bool,
     /// 正文字体（默认 theme = 各主题自带）
     pub render_font: RenderFont,
     /// 界面基准字号（px，范围 14–20，chrome 文字换算基准，默认 16 = 现状观感）
@@ -416,7 +414,6 @@ impl Default for Settings {
         Self {
             theme: ThemeMode::System,
             render_theme: RenderTheme::Github,
-            unified_typography: false,
             render_font: RenderFont::Theme,
             ui_font_size: UI_FONT_SIZE_DEFAULT,
             font_size: FONT_SIZE_DEFAULT,
@@ -1263,10 +1260,9 @@ mod tests {
     /// 契约 A（2026-08-18 批次 1.3）：`settings.json` / IPC 载荷的 **全部** 顶层 key。
     /// 与 TS `types/index.ts` 的 `SETTINGS_KEY_MAP`、`stores/settings.ts` 的
     /// `DEFAULT_SETTINGS` 一一对应。改这里等于改前后端契约，必须三处同改。
-    const CONTRACT_KEYS: [&str; 19] = [
+    const CONTRACT_KEYS: [&str; 18] = [
         "theme",
         "renderTheme",
-        "unifiedTypography",
         "renderFont",
         "uiFontSize",
         "fontSize",
@@ -1321,8 +1317,7 @@ mod tests {
         assert_eq!(settings.theme, ThemeMode::System);
         // 默认 github = 现状 GitHub 观感（存量用户零变化），不是可选项
         assert_eq!(settings.render_theme, RenderTheme::Github);
-        // 默认 false / theme = 各走各的默认、跟随主题（存量用户零变化）
-        assert!(!settings.unified_typography);
+        // 默认 theme = 跟随主题（存量用户零变化）
         assert_eq!(settings.render_font, RenderFont::Theme);
         assert_eq!(settings.frontmatter_display, FrontmatterDisplay::Card);
         // 默认跟随窗口宽度（MPE 行为）：固定列宽是可选项，不是出厂状态
@@ -1434,7 +1429,6 @@ mod tests {
         let raw = br#"{
             "theme": "dark",
             "renderTheme": "reading",
-            "unifiedTypography": true,
             "renderFont": "serif",
             "uiFontSize": 19,
             "fontSize": 18,
@@ -1453,7 +1447,6 @@ mod tests {
 
         assert_eq!(settings.theme, ThemeMode::Dark);
         assert_eq!(settings.render_theme, RenderTheme::Reading);
-        assert!(settings.unified_typography);
         assert_eq!(settings.render_font, RenderFont::Serif);
         assert_eq!(settings.ui_font_size, 19);
         assert_eq!(settings.font_size, 18);
@@ -1599,8 +1592,7 @@ mod tests {
         assert_eq!(settings.font_size, Settings::default().font_size);
         // 升级路径：旧 settings.json 里没有 readingWidth，必须落到 fluid 而不是让解析失败
         assert_eq!(settings.reading_width, ReadingWidth::Fluid);
-        // 升级路径：旧 settings.json 里没有这两个键，必须落到默认（false / theme）
-        assert!(!settings.unified_typography);
+        // 升级路径：旧 settings.json 里没有这个键，必须落到默认 theme（跟随主题）
         assert_eq!(settings.render_font, RenderFont::Theme);
     }
 

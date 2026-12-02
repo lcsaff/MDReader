@@ -233,17 +233,6 @@ const RENDER_FONT_OPTIONS: readonly ChipOption<RenderFont>[] = RENDER_FONTS.map(
 );
 
 /**
- * unifiedTypography 是 boolean，分段控件要的是可当 key 的字面量。
- * 两档标签直接说后果（同 codeWrap 的做法），不写「开 / 关」。
- */
-type TypographyValue = "unified" | "per-theme";
-
-const TYPOGRAPHY_OPTIONS: readonly ChipOption<TypographyValue>[] = [
-  { value: "unified", label: t.settingsDialog.typographyUnifyOn },
-  { value: "per-theme", label: t.settingsDialog.typographyUnifyOff },
-];
-
-/**
  * codeWrap 是 boolean，但分段控件要的是可当 key 的字面量。
  * 不做成「开 / 关」两个字：两档各自的**后果**不同（折行会打乱缩进对齐，
  * 关掉是横向滚动），标签直接说后果比说开关状态有用。
@@ -408,7 +397,6 @@ export function SettingsDialog({
   const codeWrap = useSettingsStore((state) => state.codeWrap);
   const frontmatterDisplay = useSettingsStore((state) => state.frontmatterDisplay);
   const htmlExportMode = useSettingsStore((state) => state.htmlExportMode);
-  const unifiedTypography = useSettingsStore((state) => state.unifiedTypography);
   const renderFont = useSettingsStore((state) => state.renderFont);
 
   const setTheme = useSettingsStore((state) => state.setTheme);
@@ -420,7 +408,6 @@ export function SettingsDialog({
   const setCodeWrap = useSettingsStore((state) => state.setCodeWrap);
   const setFrontmatterDisplay = useSettingsStore((state) => state.setFrontmatterDisplay);
   const setHtmlExportMode = useSettingsStore((state) => state.setHtmlExportMode);
-  const setUnifiedTypography = useSettingsStore((state) => state.setUnifiedTypography);
   const setRenderFont = useSettingsStore((state) => state.setRenderFont);
 
   /**
@@ -590,23 +577,7 @@ export function SettingsDialog({
                   />
                 </SettingRow>
 
-                {/* 排版一致性与渲染主题相邻：它改的正是这套主题的排版度量口径；
-                    开关形态同 codeWrap（两档分段、标签说后果） */}
-                <SettingRow
-                  label={t.settingsDialog.typographyUnify}
-                  hint={t.settingsDialog.typographyUnifyHint}
-                >
-                  <SegmentedGroup
-                    label={t.settingsDialog.typographyUnify}
-                    value={unifiedTypography ? "unified" : "per-theme"}
-                    options={TYPOGRAPHY_OPTIONS}
-                    onSelect={(value) => {
-                      setUnifiedTypography(value === "unified");
-                    }}
-                  />
-                </SettingRow>
-
-                {/* 正文字体独立于排版一致性（开关不含字体：开启 + 跟随主题时阅读风仍衬线） */}
+                {/* 正文字体：仅作用正文与标题，代码块恒等宽；跟随主题 = 不写根属性（零变化） */}
                 <SettingRow
                   label={t.settingsDialog.renderFont}
                   hint={t.settingsDialog.renderFontHint}

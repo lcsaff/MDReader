@@ -105,7 +105,6 @@ export const DEFAULT_WINDOW_GEOMETRY: WindowGeometry = {
 export const DEFAULT_SETTINGS: Settings = {
   theme: "system",
   renderTheme: "github",
-  unifiedTypography: false,
   renderFont: "theme",
   uiFontSize: UI_FONT_SIZE_DEFAULT,
   fontSize: FONT_SIZE_DEFAULT,
@@ -133,8 +132,6 @@ interface SettingsState extends Settings {
   setTheme: (theme: Theme) => void;
   /** 切换渲染主题（正文+界面一体换肤，落到 <html data-md-style>，纯 CSS 属性切换、瞬时生效） */
   setRenderTheme: (renderTheme: RenderTheme) => void;
-  /** 排版一致性（reading/modern 排版度量强制取 github 有效值，落到 <html data-md-typography>） */
-  setUnifiedTypography: (unified: boolean) => void;
   /** 正文字体（仅正文与标题，code/pre/kbd/samp 恒等宽，落到 <html data-md-font>） */
   setRenderFont: (renderFont: RenderFont) => void;
   /** 状态栏月亮钮：system → light → dark → system（UPGRADE_PLAN 1.5） */
@@ -278,11 +275,7 @@ export function migrateSettings(raw: unknown): Settings {
   return {
     theme: pickEnum(raw["theme"], THEMES, DEFAULT_SETTINGS.theme),
     renderTheme: pickEnum(raw["renderTheme"], RENDER_THEMES, DEFAULT_SETTINGS.renderTheme),
-    // 旧配置（≤ 本批次）没有这两个键：pickBoolean/pickEnum 落到默认 false / theme
-    unifiedTypography: pickBoolean(
-      raw["unifiedTypography"],
-      DEFAULT_SETTINGS.unifiedTypography,
-    ),
+    // 旧配置（≤ 本批次）没有这个键，pickEnum 落到默认 theme（跟随主题）
     renderFont: pickEnum(raw["renderFont"], RENDER_FONTS, DEFAULT_SETTINGS.renderFont),
     // 旧配置（≤ 本批次）没有这个键，pickNumber 落到默认 16 = 现状观感
     uiFontSize: pickNumber(
@@ -380,9 +373,6 @@ export function applyThemeAttribute(theme: Theme): ResolvedTheme {
 
 /** 渲染主题根属性：三套主题 CSS 全挂在它的前缀选择器下 */
 const ATTR_RENDER_STYLE = "data-md-style";
-/** 排版一致性根属性：开启态取值恒为 TYPOGRAPHY_UNIFIED，关闭 = 不写 */
-const ATTR_TYPOGRAPHY = "data-md-typography";
-const TYPOGRAPHY_UNIFIED = "unified";
 /** 正文字体根属性：theme（跟随主题）= 不写 */
 const ATTR_RENDER_FONT = "data-md-font";
 
@@ -394,20 +384,6 @@ const ATTR_RENDER_FONT = "data-md-font";
 export function applyRenderThemeAttribute(renderTheme: RenderTheme): void {
   if (typeof document !== "undefined") {
     document.documentElement.setAttribute(ATTR_RENDER_STYLE, renderTheme);
-  }
-}
-
-/**
- * 把排版一致性落到 <html data-md-typography="unified">：开启 = 排版统一层生效，
- * 关闭 = 移除属性（各走各的默认）。导出/打印/长图由 renderRootAttrs 镜像同一属性。
- */
-export function applyTypographyAttribute(unifiedTypography: boolean): void {
-  if (typeof document !== "undefined") {
-    if (unifiedTypography) {
-      document.documentElement.setAttribute(ATTR_TYPOGRAPHY, TYPOGRAPHY_UNIFIED);
-    } else {
-      document.documentElement.removeAttribute(ATTR_TYPOGRAPHY);
-    }
   }
 }
 
@@ -431,12 +407,10 @@ export function applyFontAttribute(renderFont: RenderFont): void {
  */
 export function renderRootAttrs(state: {
   renderTheme: RenderTheme;
-  unifiedTypography: boolean;
   renderFont: RenderFont;
 }): string {
   return (
     ` ${ATTR_RENDER_STYLE}="${state.renderTheme}"` +
-    (state.unifiedTypography ? ` ${ATTR_TYPOGRAPHY}="${TYPOGRAPHY_UNIFIED}"` : "") +
     (state.renderFont === "theme" ? "" : ` ${ATTR_RENDER_FONT}="${state.renderFont}"`)
   );
 }
@@ -552,7 +526,6 @@ function snapshotSettings(): Settings {
   return {
     theme: state.theme,
     renderTheme: state.renderTheme,
-    unifiedTypography: state.unifiedTypography,
     renderFont: state.renderFont,
     uiFontSize: state.uiFontSize,
     fontSize: state.fontSize,
@@ -606,7 +579,6 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       resolvedTheme: applyThemeAttribute(settings.theme),
     });
     applyRenderThemeAttribute(settings.renderTheme);
-    applyTypographyAttribute(settings.unifiedTypography);
     applyFontAttribute(settings.renderFont);
     applyViewStyles(settings.zoomPercent, settings.uiFontSize);
     startSystemThemeWatch();
@@ -625,12 +597,6 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   setRenderTheme: (renderTheme) => {
     set({ renderTheme });
     applyRenderThemeAttribute(renderTheme);
-    persist();
-  },
-
-  setUnifiedTypography: (unified) => {
-    set({ unifiedTypography: unified });
-    applyTypographyAttribute(unified);
     persist();
   },
 

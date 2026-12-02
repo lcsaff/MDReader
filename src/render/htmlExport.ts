@@ -467,8 +467,6 @@ export function buildDocument(params: {
   theme: ResolvedTheme;
   /** 渲染主题（settings.renderTheme）：主题规则全挂在 [data-md-style] 前缀下，根上不写就全丢 */
   renderTheme: RenderTheme;
-  /** 排版一致性（settings.unifiedTypography）：true 时根上带 data-md-typography="unified" */
-  unifiedTypography: boolean;
   /** 正文字体（settings.renderFont）：非 theme 时根上带 data-md-font="…"，缺省 = 不写 */
   renderFont: RenderFont;
   styles: string;
@@ -564,7 +562,6 @@ export async function buildHtmlExport(
       title: options.title,
       theme,
       renderTheme: settings.renderTheme,
-      unifiedTypography: settings.unifiedTypography,
       renderFont: settings.renderFont,
       styles,
       body: stage.host.innerHTML,
