@@ -32,6 +32,9 @@ import "./styles/themes/modern/base.css";
 import "./styles/themes/modern.css";
 // 正文增量与变量桥（DG 5.4）：必须最后引入（顺序契约见上）
 import "./styles/markdown.css";
+// 排版统一层 + 正文字体切换层（根属性门控，2026-12-02）：必须在 markdown.css 之后
+// （与共享层同分规则竞争靠源顺序取胜），不加主题前缀（themePrefixer 按路径匹配）
+import "./styles/typography.css";
 
 // 【顺序不能反】长图必须先判。readPrintJob 对认不出的 mode 一律兜底成 "pdf"，
 // 所以放到它后面的话，长图作业会被静默当成 PDF 渲染——**不报错**，只是版式变成
