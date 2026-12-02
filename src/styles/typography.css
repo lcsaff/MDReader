@@ -10,65 +10,62 @@
  *   ② [data-md-font="sans|serif|mono"] —— 正文字体（settings.renderFont）：
  *      仅作用正文与标题，code / pre / kbd / samp 保持等宽；「跟随主题」= 不写此属性。
  *
- * 选择器形态（两层有意不同形）：
- *   ① 统一层 html[data-md-typography="unified"] .md-content …（(1,2,x)）：除稳压主题
- *      基底容器化后的元素规则 (0,0,1) 与主题桥 (0,1,1)，还必须压过 reading 基底
- *      ul:not(#…) 这类「:not() 内带 id」的 (1,0,1) 规则——id 位一票领先，(0,2,x) 反被
- *      压住，故统一层整体带 html 提一档（见列表段注释）。
- *   ② 字体层 [data-md-font] .md-content …（(0,2,x)）：font-family 的对手最高只到主题
- *      桥 (0,1,1)，(0,2,x) 已稳压，不跟着提。
- * 本文件在 main.tsx 最后引入（markdown.css 之后），与共享层同分规则竞争时靠源顺序
- * 取胜。postcss themePrefixer 按路径匹配主题文件，本文件不加主题前缀、天然全局生效；
- * 导出/打印/长图文档根携带同一属性即所见即所得（htmlExport.ts / printTemplate.ts 经
- * renderRootAttrs 镜像）。
+ * 选择器形态 [data-md-xxx] .md-content …（特异性 (0,2,x)）稳压主题基底容器化后的
+ * 元素规则 (0,0,1) 与主题桥 (0,1,1)，两层同形。唯一例外是列表段的 ul/ol 规则：
+ * reading 基底 ul:not(#…) 的 :not() 参数带 id（(1,0,1)），而 id 位只能由 id 选择器
+ * 对拼——html 这类类型选择器只抬第 3 位，救不了 id 位——故那里镜像基底同一排除
+ * 名单借到 id 位（(1,2,1)，详见列表段注释）。本文件在 main.tsx 最后引入（markdown.css
+ * 之后），与共享层同分规则竞争时靠源顺序取胜。postcss themePrefixer 按路径匹配主题
+ * 文件，本文件不加主题前缀、天然全局生效；导出/打印/长图文档根携带同一属性即所见
+ * 即所得（htmlExport.ts / printTemplate.ts 经 renderRootAttrs 镜像）。
  */
 
 /* ══════════════ 一、排版统一层（[data-md-typography="unified"] 门控） ══════════════ */
 
 /* 正文行高 1.75（github 有效值：markdown.css :root --md-reading-leading L64 +
    .markdown-body.md-content L76-78；reading 基底 p 1.6 → 复位） */
-html[data-md-typography="unified"] .md-content p,
-html[data-md-typography="unified"] .md-content li,
-html[data-md-typography="unified"] .md-content td,
-html[data-md-typography="unified"] .md-content th,
-html[data-md-typography="unified"] .md-content dd,
-html[data-md-typography="unified"] .md-content dt {
+[data-md-typography="unified"] .md-content p,
+[data-md-typography="unified"] .md-content li,
+[data-md-typography="unified"] .md-content td,
+[data-md-typography="unified"] .md-content th,
+[data-md-typography="unified"] .md-content dd,
+[data-md-typography="unified"] .md-content dt {
   line-height: var(--md-reading-leading);
 }
 
 /* 正文字重 400（github 有效值：基底元素默认 400；reading p 500 → 复位）。
    th / dt 不在此列——github 显式给它们 600（见下条），复位成 400 反而改掉
    github 的表头/定义词字重。 */
-html[data-md-typography="unified"] .md-content p,
-html[data-md-typography="unified"] .md-content li,
-html[data-md-typography="unified"] .md-content blockquote,
-html[data-md-typography="unified"] .md-content td,
-html[data-md-typography="unified"] .md-content dd {
+[data-md-typography="unified"] .md-content p,
+[data-md-typography="unified"] .md-content li,
+[data-md-typography="unified"] .md-content blockquote,
+[data-md-typography="unified"] .md-content td,
+[data-md-typography="unified"] .md-content dd {
   font-weight: 400;
 }
 
 /* 表头 th、定义词 dt 字重 600（github 有效值：table th L698-700、dl dt L685-691，
    均 --base-text-weight-semibold = 600；reading 基底 th bold(700) → 复位 600） */
-html[data-md-typography="unified"] .md-content th,
-html[data-md-typography="unified"] .md-content dt {
+[data-md-typography="unified"] .md-content th,
+[data-md-typography="unified"] .md-content dt {
   font-weight: 600;
 }
 
 /* 段落间距（github 有效值：github-markdown.css L440-443 margin-top 0 / bottom 10px；
    modern 0.8em 0、reading 0 → 复位） */
-html[data-md-typography="unified"] .md-content p {
+[data-md-typography="unified"] .md-content p {
   margin: 0 0 10px;
 }
 
 /* 标题公共度量：行高 1.25（github-markdown.css L400-410）、字重 600（L408）、
    字间距 normal（复位 reading 桥 L34 的 0.02em）、上下间距 --base-size-24 /
    --base-size-16（L406-407）。h1/h2 下划线与 padding-bottom 是各主题装饰，不碰。 */
-html[data-md-typography="unified"] .md-content h1,
-html[data-md-typography="unified"] .md-content h2,
-html[data-md-typography="unified"] .md-content h3,
-html[data-md-typography="unified"] .md-content h4,
-html[data-md-typography="unified"] .md-content h5,
-html[data-md-typography="unified"] .md-content h6 {
+[data-md-typography="unified"] .md-content h1,
+[data-md-typography="unified"] .md-content h2,
+[data-md-typography="unified"] .md-content h3,
+[data-md-typography="unified"] .md-content h4,
+[data-md-typography="unified"] .md-content h5,
+[data-md-typography="unified"] .md-content h6 {
   line-height: 1.25;
   font-weight: 600;
   letter-spacing: normal;
@@ -79,56 +76,67 @@ html[data-md-typography="unified"] .md-content h6 {
 /* 字阶（github 有效值：h1 2em L210 / h2 1.5em L415 / h3 1.25em L421 / h4 1em L426；
    h5/h6 共享层改与正文同号 1em —— markdown.css L202-204）。h2/h3 上间距沿共享层
    既有值显式镜像（markdown.css L213-218：2em / 1.75em），避免各主题基底间距漏网。 */
-html[data-md-typography="unified"] .md-content h1 {
+[data-md-typography="unified"] .md-content h1 {
   font-size: 2em;
 }
-html[data-md-typography="unified"] .md-content h2 {
+[data-md-typography="unified"] .md-content h2 {
   font-size: 1.5em;
   margin-top: 2em;
 }
-html[data-md-typography="unified"] .md-content h3 {
+[data-md-typography="unified"] .md-content h3 {
   font-size: 1.25em;
   margin-top: 1.75em;
 }
-html[data-md-typography="unified"] .md-content h4 {
+[data-md-typography="unified"] .md-content h4 {
   font-size: 1em;
 }
-html[data-md-typography="unified"] .md-content h5,
-html[data-md-typography="unified"] .md-content h6 {
+[data-md-typography="unified"] .md-content h5,
+[data-md-typography="unified"] .md-content h6 {
   font-size: 1em;
 }
 
 /* b/strong 字重 600（github 有效值：L197-200；reading 基底 700 → 复位） */
-html[data-md-typography="unified"] .md-content b,
-html[data-md-typography="unified"] .md-content strong {
+[data-md-typography="unified"] .md-content b,
+[data-md-typography="unified"] .md-content strong {
   font-weight: 600;
 }
 
 /* 列表（github 有效值：L452-457 margin 0 / padding-left 2em；ul/ol 本身无字号/行高
    声明 → 整体跟正文呼吸，这里显式 inherit 等值镜像）。li 行高已由上文「正文行高」
-   规则给 var(--md-reading-leading)、字号靠继承——此前的 li{line-height:inherit;
-   font-size:inherit} 复位反而把 1.75 压回继承值、且 font-size 是无效空操作，已删。
-   本条必须压过 reading 基底 ol, ul:not(#…)（reading/base.css L211-216）：其 :not()
-   内带 id，容器化后仍是 (1,0,1)，line-height:1 / font-size:16px / padding-left:2rem
-   直接锁死列表、并沿继承链锁死 li 行高字号——故统一层带 html 提到 (1,2,x) 正面压过。 */
-html[data-md-typography="unified"] .md-content ul,
-html[data-md-typography="unified"] .md-content ol {
+   规则给 var(--md-reading-leading)，字号由下方 li 规则直接声明。
+   特异性注记：reading 基底 ol, ul:not(#…)（reading/base.css L211-216）里 ul 那半条
+   的 :not() 参数带 id，容器化后是 (1,0,1)——id 位只能由 id 选择器对拼（html 这类
+   类型选择器只抬第 3 位，(0,2,2) 照样输 (1,0,1)）。这里镜像基底同一排除名单
+   ul/ol:not(#sidebar-files-menu, #context-menu, .outline-children) 借到 id 位 →
+   (1,2,1)：a 位 1=1、b 位 2>0，压过基底；排除名单照抄基底，app chrome 列表
+   （侧栏/右键菜单/大纲）两侧行为一致，不会被误伤。 */
+[data-md-typography="unified"] .md-content ul:not(#sidebar-files-menu, #context-menu, .outline-children),
+[data-md-typography="unified"] .md-content ol:not(#sidebar-files-menu, #context-menu, .outline-children) {
   margin: 0;
   padding-left: 2em;
   line-height: inherit;
   font-size: inherit;
 }
 
+/* li 字号直接声明 var(--md-reading-size)（正文呼吸的唯一字号源：设置注入
+   --md-reading-font → .md-content 重绑 --md-reading-size，markdown.css L70）。
+   直接声明恒压继承——基底把 ul 锁死 16px 也沿继承链进不来（inherit 反而会把锁
+   接过来，故不能写 inherit）；github 侧 li 本就继承同值（.markdown-body.md-content
+   L77 font-size: var(--md-reading-size)），显式写等值 = 零变化。 */
+[data-md-typography="unified"] .md-content li {
+  font-size: var(--md-reading-size);
+}
+
 /* 引用块（github 有效值：L445-447 margin 0 / padding 0 1em）；行高复位继承
    （reading 基底 1、modern 各异 → 复位）。底色/竖条是装饰，不碰。 */
-html[data-md-typography="unified"] .md-content blockquote {
+[data-md-typography="unified"] .md-content blockquote {
   margin: 0;
   padding: 0 1em;
   line-height: inherit;
 }
 
 /* 图片留白 0（github 有效值：L239-243 无 margin；reading 基底 0.2rem → 复位） */
-html[data-md-typography="unified"] .md-content img {
+[data-md-typography="unified"] .md-content img {
   margin: 0;
 }
 
@@ -137,21 +145,21 @@ html[data-md-typography="unified"] .md-content img {
    pre>code 另吃 L850-852 的 font-size:100%（= pre 的 0.85em），故 code/pre 同给
    0.85em、pre code 显式 100% 防 0.85×0.85 双重缩放。reading 桥 0.83125× → 复位）；
    行内代码行高复位继承（reading 行内代码 1.8 → 复位） */
-html[data-md-typography="unified"] .md-content code,
-html[data-md-typography="unified"] .md-content pre {
+[data-md-typography="unified"] .md-content code,
+[data-md-typography="unified"] .md-content pre {
   font-size: 0.85em;
 }
-html[data-md-typography="unified"] .md-content pre code {
+[data-md-typography="unified"] .md-content pre code {
   font-size: 100%;
 }
-html[data-md-typography="unified"] .md-content :not(pre) > code {
+[data-md-typography="unified"] .md-content :not(pre) > code {
   line-height: inherit;
 }
 
 /* 链接（github 有效值：L185-189 无 padding、字重默认 400；modern 基底 600 + 0 2px
    （modern/base.css L58-61）、reading 基底 0 3px（reading/base.css L303-310）→ 复位）。
    颜色/下划线等装饰不碰。 */
-html[data-md-typography="unified"] .md-content a {
+[data-md-typography="unified"] .md-content a {
   font-weight: 400;
   padding: 0;
 }
