@@ -226,6 +226,23 @@ pub enum RenderTheme {
     Modern,
 }
 
+/// 正文字体四态（观感层，2026-12-02 排版/字体批次）。默认 `Theme` = 各主题自带字体。
+/// 取值与前端 `src/types/index.ts` 的 `RenderFont` 逐字一致（kebab-case 序列化，
+/// 单词值时 kebab == camel，wire 名 theme/sans/serif/mono）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum RenderFont {
+    /// 跟随主题（默认）
+    #[default]
+    Theme,
+    /// 无衬线
+    Sans,
+    /// 衬线
+    Serif,
+    /// 等宽
+    Mono,
+}
+
 /// 导出 HTML 的两种模式（FR-07）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "kebab-case")]
@@ -360,6 +377,10 @@ pub struct Settings {
     pub theme: ThemeMode,
     /// 正文渲染主题（默认 github = 现状观感）
     pub render_theme: RenderTheme,
+    /// 排版一致性开关（true = reading/modern 排版度量强制取 github 有效值，默认 false）
+    pub unified_typography: bool,
+    /// 正文字体（默认 theme = 各主题自带）
+    pub render_font: RenderFont,
     /// 界面基准字号（px，范围 14–20，chrome 文字换算基准，默认 16 = 现状观感）
     pub ui_font_size: u16,
     /// 内容字号（px，范围 14–20，正文渲染基准，DG 5.4 基准 16）
@@ -395,6 +416,8 @@ impl Default for Settings {
         Self {
             theme: ThemeMode::System,
             render_theme: RenderTheme::Github,
+            unified_typography: false,
+            render_font: RenderFont::Theme,
             ui_font_size: UI_FONT_SIZE_DEFAULT,
             font_size: FONT_SIZE_DEFAULT,
             zoom_percent: ZOOM_DEFAULT,
@@ -1240,9 +1263,11 @@ mod tests {
     /// 契约 A（2026-08-18 批次 1.3）：`settings.json` / IPC 载荷的 **全部** 顶层 key。
     /// 与 TS `types/index.ts` 的 `SETTINGS_KEY_MAP`、`stores/settings.ts` 的
     /// `DEFAULT_SETTINGS` 一一对应。改这里等于改前后端契约，必须三处同改。
-    const CONTRACT_KEYS: [&str; 17] = [
+    const CONTRACT_KEYS: [&str; 19] = [
         "theme",
         "renderTheme",
+        "unifiedTypography",
+        "renderFont",
         "uiFontSize",
         "fontSize",
         "zoomPercent",
@@ -1296,6 +1321,9 @@ mod tests {
         assert_eq!(settings.theme, ThemeMode::System);
         // 默认 github = 现状 GitHub 观感（存量用户零变化），不是可选项
         assert_eq!(settings.render_theme, RenderTheme::Github);
+        // 默认 false / theme = 各走各的默认、跟随主题（存量用户零变化）
+        assert!(!settings.unified_typography);
+        assert_eq!(settings.render_font, RenderFont::Theme);
         assert_eq!(settings.frontmatter_display, FrontmatterDisplay::Card);
         // 默认跟随窗口宽度（MPE 行为）：固定列宽是可选项，不是出厂状态
         assert_eq!(settings.reading_width, ReadingWidth::Fluid);
@@ -1365,6 +1393,19 @@ mod tests {
             );
         }
 
+        // 四档正文字体的 wire 值即前端 `RenderFont` 字面量联合
+        for (value, wire) in [
+            (RenderFont::Theme, "theme"),
+            (RenderFont::Sans, "sans"),
+            (RenderFont::Serif, "serif"),
+            (RenderFont::Mono, "mono"),
+        ] {
+            assert_eq!(
+                serde_json::to_value(value).expect("序列化不应失败"),
+                serde_json::Value::from(wire)
+            );
+        }
+
         for (value, wire) in [
             (FrontmatterDisplay::Card, "card"),
             (FrontmatterDisplay::Hidden, "hidden"),
@@ -1393,6 +1434,8 @@ mod tests {
         let raw = br#"{
             "theme": "dark",
             "renderTheme": "reading",
+            "unifiedTypography": true,
+            "renderFont": "serif",
             "uiFontSize": 19,
             "fontSize": 18,
             "zoomPercent": 125,
@@ -1410,6 +1453,8 @@ mod tests {
 
         assert_eq!(settings.theme, ThemeMode::Dark);
         assert_eq!(settings.render_theme, RenderTheme::Reading);
+        assert!(settings.unified_typography);
+        assert_eq!(settings.render_font, RenderFont::Serif);
         assert_eq!(settings.ui_font_size, 19);
         assert_eq!(settings.font_size, 18);
         assert_eq!(settings.zoom_percent, 125);
@@ -1554,6 +1599,9 @@ mod tests {
         assert_eq!(settings.font_size, Settings::default().font_size);
         // 升级路径：旧 settings.json 里没有 readingWidth，必须落到 fluid 而不是让解析失败
         assert_eq!(settings.reading_width, ReadingWidth::Fluid);
+        // 升级路径：旧 settings.json 里没有这两个键，必须落到默认（false / theme）
+        assert!(!settings.unified_typography);
+        assert_eq!(settings.render_font, RenderFont::Theme);
     }
 
     /// 记事本另存为会加 BOM，不剥掉 serde_json 会直接报错。
